@@ -2,9 +2,9 @@
 # Usage: docker compose up -d
 
 services:
-  # ===== PostgreSQL with pgvector =====
+  # ===== PostgreSQL =====
   postgres:
-    image: pgvector/pgvector:pg16
+    image: postgres:16-alpine
     container_name: kira-simple-postgres
     restart: unless-stopped
     ports:
@@ -23,7 +23,7 @@ services:
 
   # ===== Qdrant (Vector DB) =====
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.13.4  # hybrid queries (prefetch + RRF) need >= 1.10
     container_name: kira-simple-qdrant
     restart: unless-stopped
     ports:
@@ -73,24 +73,7 @@ services:
       timeout: 5s
       retries: 5
 
-  neo4j:
-    image: neo4j:5-community
-    container_name: kira-simple-neo4j
-    restart: unless-stopped
-    environment:
-      NEO4J_AUTH: "neo4j/${NEO4J_PASSWORD:-kira_neo4j_password}"
-    ports:
-      - "${NEO4J_HTTP_PORT:-7474}:7474"
-      - "${NEO4J_BOLT_PORT:-7687}:7687"
-    volumes:
-      - neo4j_data:/data
-    healthcheck:
-      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/7687'"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  # ===== Application (profile "app"; started by `make deploy` / `make deploy-tunnel`) =====
+  # ===== Application (profile "app"; started by `make deploy`) =====
   # Infra-only `docker compose up -d` (make infra) is unaffected by these services.
   api:
     build:
@@ -99,31 +82,25 @@ services:
     image: kira-backend:latest
     container_name: kira-simple-api
     restart: unless-stopped
-    profiles: ["app", "tunnel"]
+    profiles: ["app"]
     env_file: .env
     environment: &backend-env
       DEBUG: ${DEPLOY_DEBUG:-false}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       QDRANT_HOST: qdrant
       QDRANT_PORT: "6333"
       MINIO_ENDPOINT: minio:9000
-      NEO4J_URI: bolt://neo4j:7687
-      # PDFs: VLM page transcription first; PyMuPDF + PaddleOCR only when VLM fails.
-      PDF_EXTRACTOR: ${DEPLOY_PDF_EXTRACTOR:-vlm}
       OCR_BASE_URL: ${DEPLOY_OCR_BASE_URL:-http://host.docker.internal:8889}
     extra_hosts:
-      - "host.docker.internal:host-gateway"  # reach host-only services (OCR, local embedding)
+      - "host.docker.internal:host-gateway"  # reach host-only services (OCR, TEI)
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       qdrant: { condition: service_healthy }
       minio: { condition: service_healthy }
-      neo4j: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8006/health"]
       interval: 15s
@@ -138,7 +115,7 @@ services:
     image: kira-backend:latest
     container_name: kira-simple-worker
     restart: unless-stopped
-    profiles: ["app", "tunnel"]
+    profiles: ["app"]
     command: >
       celery -A kira.worker.celery_app worker
       --loglevel=info --concurrency=${CELERY_WORKER_CONCURRENCY:-1}
@@ -158,7 +135,7 @@ services:
     image: kira-frontend:latest
     container_name: kira-simple-frontend
     restart: unless-stopped
-    profiles: ["app", "tunnel"]
+    profiles: ["app"]
     ports:
       - "${DEPLOY_FRONTEND_PORT:-3002}:3000"  # 3002 so it can run beside `npm run dev` on 3001
     environment:
@@ -166,23 +143,8 @@ services:
     depends_on:
       api: { condition: service_healthy }
 
-  # ===== Cloudflare Tunnel (profile "tunnel") =====
-  # No token -> Quick Tunnel (random https://*.trycloudflare.com URL).
-  # With CLOUDFLARE_TUNNEL_TOKEN + CLOUDFLARE_TUNNEL_CMD="tunnel --no-autoupdate run" -> Named Tunnel.
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    container_name: kira-simple-tunnel
-    restart: unless-stopped
-    profiles: ["tunnel"]
-    command: ${CLOUDFLARE_TUNNEL_CMD:-tunnel --no-autoupdate --url http://frontend:3000}
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
-    depends_on:
-      - frontend
-
 volumes:
   postgres_data:
   qdrant_data:
   minio_data:
   redis_data:
-  neo4j_data:

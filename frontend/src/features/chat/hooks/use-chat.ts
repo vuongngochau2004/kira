@@ -19,13 +19,8 @@ import {
   ensureFlatSources,
   type StreamingState,
   type SourceChunk,
-  type Attachment,
   type RawCitationItem,
-  type PipelineStep,
-  toPipelineSteps,
 } from '@/features/chat/streaming'
-import { toLegalAnswerInfo } from '@/features/legal/format'
-import type { LegalAnswerInfo } from '@/features/legal/types'
 
 function getStreamErrorMessage(data: unknown): string {
   if (typeof data !== 'object' || data === null) return 'Server error occurred'
@@ -47,14 +42,11 @@ export interface Message {
   content: string
   timestamp: Date
   sources?: SourceChunk[]
-  attachments?: Attachment[]
   streamingState?: StreamingState
   provisional?: boolean
   isStreaming?: boolean
   isOptimistic?: boolean
   unsaved?: boolean
-  legal?: LegalAnswerInfo
-  pipeline?: PipelineStep[]
 }
 
 // ==================== Constants ====================
@@ -165,9 +157,6 @@ export function useChat() {
                 ...msg,
                 content: state.content,
                 sources: state.sources.length > 0 ? [...state.sources] : undefined,
-                attachments: state.attachments.length > 0 ? [...state.attachments] : undefined,
-                legal: state.legal ?? undefined,
-                pipeline: state.pipeline.length > 0 ? state.pipeline : undefined,
                 streamingState: state.status,
                 provisional: state.provisional,
                 isStreaming: !['complete', 'stopped', 'error'].includes(state.status),
@@ -228,9 +217,6 @@ export function useChat() {
                 (msg.sources as RawCitationItem[] | undefined) ||
                 (metadata?.sources as RawCitationItem[] | undefined)
               ),
-              attachments: (metadata?.attachments as Attachment[]) || undefined,
-              legal: toLegalAnswerInfo(metadata?.legal),
-              pipeline: toPipelineSteps(metadata?.pipeline),
               streamingState: 'complete' as const,
               isStreaming: false,
             }

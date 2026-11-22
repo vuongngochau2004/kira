@@ -3,7 +3,6 @@
  * Defines all data structures for the source panel component system
  */
 
-import type { LegalCitationInfo } from "@/features/legal/types";
 
 // ============================================
 // Core Source Data Types
@@ -14,7 +13,6 @@ export interface SourceChunk {
   snippet: string;
   page?: number;
   score: number;
-  legal?: LegalCitationInfo;
 }
 
 export interface Source {

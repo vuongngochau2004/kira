@@ -19,7 +19,6 @@ import {
   Presentation,
   ChevronDown,
   ChevronRight,
-  ShieldCheck,
   type LucideIcon,
 } from 'lucide-react'
 import {
@@ -40,7 +39,7 @@ import { ThemeToggleDropdown } from '@/components/common/ThemeToggle'
 import { documentsAPI, type Document } from '@/features/documents/api'
 import { cn } from '@/lib/utils'
 
-export type SidebarPage = 'conversation' | 'conversations' | 'uploads' | 'admin'
+export type SidebarPage = 'conversation' | 'conversations' | 'uploads'
 
 interface SidebarExpandedProps {
   page: SidebarPage
@@ -207,20 +206,6 @@ export function SidebarExpanded({
             <Upload className="w-4 h-4 mr-2" />
             Tài liệu
           </Button>
-
-          {user?.role === 'admin' && (
-            <Button
-              variant={page === 'admin' ? 'default' : 'outline'}
-              className="w-full justify-start"
-              onClick={() => {
-                onPageChange?.('admin')
-                router.push('/admin')
-              }}
-            >
-              <ShieldCheck className="w-4 h-4 mr-2" />
-              Admin
-            </Button>
-          )}
         </div>
       </div>
 

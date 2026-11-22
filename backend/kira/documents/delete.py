@@ -8,7 +8,6 @@ from kira.documents.repository import DocumentRepository
 from kira.documents.schemas import DeleteDocumentRequest, DocumentDeleteResult
 from kira.providers.storage import MinioStorage
 from kira.providers.vector_store import QdrantVectorStore
-from kira.retrieval.bm25 import BM25KeywordIndexAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -19,13 +18,11 @@ class DeleteDocument:
     def __init__(
         self,
         repository: DocumentRepository,
-        keyword_index: BM25KeywordIndexAdapter,
         vector_store: QdrantVectorStore,
         storage: MinioStorage,
     ):
         """Initialize document deletion service."""
         self.repository = repository
-        self.keyword_index = keyword_index
         self.vector_store = vector_store
         self.storage = storage
 
@@ -70,25 +67,15 @@ class DeleteDocument:
                 storage_path=document.storage_path,
             )
             if cleanup_errors:
-                retry_job_created = await self._queue_cleanup_retry(
-                    document_id=request.document_id,
-                    user_id=user_id,
-                    storage_path=document.storage_path,
-                    cleanup_errors=cleanup_errors,
-                )
                 logger.warning(
-                    "Document %s soft-deleted; cleanup retry queued for targets: %s",
+                    "Document %s soft-deleted; cleanup failed for: %s",
                     request.document_id,
-                    ", ".join(cleanup_errors.keys()),
+                    ", ".join(cleanup_errors),
                 )
                 return DocumentDeleteResult(
                     document_id=request.document_id,
                     success=True,
-                    message=(
-                        "Document deleted; cleanup retry queued"
-                        if retry_job_created
-                        else "Document deleted; cleanup retry queue failed"
-                    ),
+                    message="Document deleted; cleanup failed for: " + ", ".join(cleanup_errors),
                 )
 
             return DocumentDeleteResult(
@@ -115,7 +102,6 @@ class DeleteDocument:
         errors: dict[str, str] = {}
 
         cleanup_steps: list[tuple[str, Callable[[], Awaitable[None]]]] = [
-            ("bm25", lambda: self.keyword_index.remove_document(str(user_id), str(document_id))),
             ("qdrant", lambda: self.vector_store.delete_document(document_id)),
         ]
         if storage_path:
@@ -135,34 +121,6 @@ class DeleteDocument:
                 errors[target] = str(exc)
 
         return errors
-
-    async def _queue_cleanup_retry(
-        self,
-        document_id: uuid.UUID,
-        user_id: uuid.UUID,
-        storage_path: str | None,
-        cleanup_errors: dict[str, str],
-    ) -> bool:
-        """Persist a retry job for failed cleanup targets."""
-        try:
-            await self.repository.create_deletion_retry_job(
-                document_id=document_id,
-                user_id=user_id,
-                storage_path=storage_path,
-                cleanup_targets=list(cleanup_errors.keys()),
-                last_error="; ".join(
-                    f"{target}: {error}" for target, error in cleanup_errors.items()
-                ),
-            )
-            return True
-        except Exception as exc:
-            logger.error(
-                "Document %s soft-deleted, but cleanup retry job could not be queued: %s",
-                document_id,
-                exc,
-                exc_info=True,
-            )
-            return False
 
     def _normalize_uuid(self, value: uuid.UUID | str) -> uuid.UUID:
         """Normalize UUID-like values."""

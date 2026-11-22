@@ -7,7 +7,6 @@ import React, { memo, useEffect, useRef } from "react";
 import { ChevronDown, Eye, Quote } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SourceCardProps, SourceChunk } from "@/features/chat/sources/types";
-import { LegalCitationMeta } from "@/features/legal/components/LegalCitationMeta";
 import { SourceSummary } from "@/features/chat/sources/SourceSummary";
 
 export const SourceCard = memo<SourceCardProps>((props) => {
@@ -93,7 +92,6 @@ export const SourceCard = memo<SourceCardProps>((props) => {
                           {chunk.page !== undefined && <span>· Trang {chunk.page}</span>}
                           <ChevronDown className={cn("ml-auto w-3.5 h-3.5 shrink-0 transition-transform", (isCitationExpanded || isActive) && "rotate-180 text-primary")} aria-hidden="true" />
                         </button>
-                        {chunk.legal && <LegalCitationMeta legal={chunk.legal} />}
                       </div>
 
                       {(isCitationExpanded || isActive) && (

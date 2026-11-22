@@ -8,7 +8,7 @@ celery_app = Celery(
     "kira",
     broker=settings.celery_broker_url,
     backend=settings.celery_result_backend,
-    include=["kira.documents.tasks", "kira.legal.tasks"],
+    include=["kira.documents.tasks"],
 )
 
 celery_app.conf.update(

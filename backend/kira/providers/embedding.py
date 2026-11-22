@@ -1,7 +1,6 @@
-"""TEI (Hugging Face Text Embeddings Inference) adapter for DUT AI.
+"""Self-hosted dense embeddings through Hugging Face Text Embeddings Inference (TEI).
 
-Implements EmbeddingPort for BAAI/bge-m3 via TEI inference server.
-Supports both TEI native (/embed) and OpenAI-compatible (/v1/embeddings) endpoints.
+Supports the native ``/embed`` endpoint with a fallback to the OpenAI-compatible ``/v1/embeddings``.
 """
 
 import logging
@@ -9,13 +8,12 @@ import logging
 import httpx
 
 from kira.config import settings
-from kira.providers.embedding.base import EmbeddingPort
 
 logger = logging.getLogger(__name__)
 
 
-class TEIEmbeddingAdapter(EmbeddingPort):
-    """Adapter for DUT AI / HuggingFace Text Embeddings Inference (TEI)."""
+class TEIEmbedding:
+    """Client for a TEI server hosting the embedding model (default BAAI/bge-m3)."""
 
     def __init__(
         self,
@@ -128,7 +126,7 @@ class TEIEmbeddingAdapter(EmbeddingPort):
         return [item["embedding"] for item in data["data"]]
 
     async def health_check(self) -> bool:
-        """Check the embedding model's dedicated health endpoint.
+        """Check the TEI server's health endpoint.
 
         Returns:
             True if healthy, False otherwise
@@ -136,7 +134,7 @@ class TEIEmbeddingAdapter(EmbeddingPort):
         headers = self._get_headers()
         try:
             async with httpx.AsyncClient(timeout=min(self._timeout, 5.0)) as client:
-                response = await client.get(f"{self._base_url}/health/embedding", headers=headers)
+                response = await client.get(f"{self._base_url}/health", headers=headers)
             return response.status_code == 200
         except httpx.HTTPError:
             return False

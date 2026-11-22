@@ -10,15 +10,21 @@ Operating context for AI coding assistants and maintainers. `AGENTS.md` and `GEM
 
 ## Project Snapshot
 
-KIRA is a full-stack RAG application: authenticated document upload, hybrid retrieval, citation-aware chat,
-administrative drafting, a Vietnamese legal corpus with a knowledge graph, and RAG evaluation.
+KIRA is an **on-prem document Q&A assistant** for Vietnamese internal documents (scanned PDFs, digital
+PDF/DOCX): authenticated upload, ingestion, hybrid retrieval and answers whose citations point to the exact page.
+Every model runs self-hosted; KIRA calls no external API. Positioning and target design:
+`docs/kira-repositioning.md`.
+
+**Rebuild in progress** (branch `rebuild/v2`, pre-rebuild state tagged `pre-rebuild`). Only files listed in
+`docs/rebuild/keep.txt` survived; the plan's phases are in `docs/kira-repositioning.md` §7. Until phase 4 lands,
+`POST /api/v1/chat/stream` returns 501.
 
 - Backend: FastAPI, Python 3.12, SQLAlchemy asyncio, Alembic (`backend/`)
 - Frontend: Next.js 16, React 19, TypeScript, Tailwind CSS (`frontend/`)
-- Storage: PostgreSQL 16, Qdrant, MinIO, Neo4j (legal graph)
+- Storage: PostgreSQL 16, Qdrant, MinIO
 - Jobs: Celery + Redis
-- Retrieval: dense (Qdrant) + BM25, RRF fusion, optional reranking (TEI or LLM)
-- AI: OpenAI-compatible / GLM / Gemini / Ollama LLMs; TEI, Ollama or HTTP embedding API
+- Models (self-hosted): TEI embeddings (bge-m3) and reranker (bge-reranker-v2-m3), PaddleOCR, Docling;
+  an OpenAI-compatible LLM server (vLLM) arrives with the answer workflow
 
 ## Repository Layout
 
@@ -27,10 +33,9 @@ backend/                 Python service (pyproject.toml, uv.lock, alembic.ini, D
   kira/                  the application package
   tests/unit/<feature>/  unit tests, mirroring kira/<feature>/
   tests/integration/     tests that need Docker services (marker: integration)
-  scripts/               one-off/maintenance scripts (not imported by kira)
 frontend/                Next.js app (src/app routes, src/features, src/components, src/lib)
-docs/                    architecture, deployment, evaluation docs; docs/archive for old plans
-docker-compose.yml       infrastructure + app/tunnel profiles
+docs/                    repositioning proposal and rebuild allowlist
+docker-compose.yml       infrastructure + app profile
 Makefile                 all common commands (run `make help`)
 ```
 
@@ -39,23 +44,16 @@ Makefile                 all common commands (run `make help`)
 ```text
 kira/
   main.py          FastAPI app: lifespan, CORS, error handlers, include_router - nothing else
-  config.py        Settings (pydantic) + settings.yaml static defaults; REPO_ROOT
+  config.py        Settings (pydantic, env + repo-root .env); REPO_ROOT
   deps.py          THE wiring file: provider singletons and service factories
   worker.py        Celery app (+ CeleryTaskQueue for revoking tasks)
+  constants.py     enums (DocumentStatus, MessageRole, UserRole) and shared constants
   core/            technical helpers without business logic (logging, health, cors, errors, tracing)
   db/              session.py, models.py (all ORM), queries.py, migrate.py, migrations/ (Alembic)
-  providers/       external services: llm/, embedding/, ocr.py, storage.py (MinIO), vector_store.py (Qdrant)
+  providers/       embedding.py (TEI), ocr.py (PaddleOCR), storage.py (MinIO), vector_store.py (Qdrant)
   auth/            login/register/JWT cookie/rate limit
   documents/       upload/list/delete/cancel + processing/ (extract, clean, chunk, embed pipeline) + tasks.py
-  retrieval/       search.py (entry point), bm25.py, hybrid_search.py, fusion.py, rerank/
-  chat/            router, sse.py (SSE contract), messages.py (persistence), service.py, graph.py,
-                   intent/ (keyword -> cache -> LLM routing), handlers/ (conversational, rag, drafting),
-                   rag/ (LangGraph pipeline: graph.py, state.py, nodes/, prompts/)
-  drafting/        administrative document prompts and DOCX rendering
-  legal/           legal corpus: router, services/, repository, parser, extraction/, temporal/, graph/ (Neo4j), tasks.py
-  evaluation/      DeepEval service, datasets, metrics/, runners/, cli.py
-  admin/           admin overview API
-  pipeline_lab/    admin tool to inspect extraction/classification/reranking
+  chat/            router (conversation CRUD + stream), messages.py (persistence), repository, history
 ```
 
 Every feature uses the same file names where they apply:
@@ -74,19 +72,19 @@ Enforced by `backend/tests/unit/test_architecture.py`:
 
 1. Routers are leaves: only `kira/main.py` imports `*.router`.
 2. No SQL in routers (`select(`, `db.execute(`, `from sqlalchemy import`); queries go in `repository.py`.
-3. Only entry points (`router.py`, `sse.py`, `dependencies.py`, `tasks.py`, `cli.py`, `main.py`,
-   `pipeline_lab/service.py`) read `kira.deps`. Services receive dependencies as constructor/function arguments.
-4. Interfaces (ABC/Protocol) only where several real implementations exist:
-   `providers/llm/base.py`, `providers/embedding/base.py`, `chat/intent/base.py`, `chat/handlers/base.py`,
-   `legal/ports.py`, `legal/graph/base.py`. Otherwise use the concrete class; tests use fakes or monkeypatch.
+3. Only entry points (`router.py`, `sse.py`, `dependencies.py`, `tasks.py`, `cli.py`, `main.py`) read
+   `kira.deps`. Services receive dependencies as constructor/function arguments.
+4. Interfaces (ABC/Protocol) only where several real implementations exist. None exist today; add the path to
+   `INTERFACE_FILES` together with the second implementation. Tests use fakes or monkeypatch.
 5. `tests/unit/<x>/` must match a `kira/<x>/` folder.
 
 Also:
 
-- Features call each other through their public entry points (e.g. chat uses `retrieval.search`), not internals.
+- Features call each other through their public entry points, not internals.
 - Keep per-user isolation for documents, conversations, retrieval and citations (`user_id` on every query).
 - No DI container, no new global mutable state. Add singletons in `deps.py` with `functools.cache`.
-- Do not add an interface "for later". Add it when the second implementation arrives.
+- Nothing speculative: no interface "for later", no setting or feature flag without code that reads it, no
+  provider that calls a host outside the deployment.
 - Keep files under ~400 lines and functions under ~60 lines when you touch them (Boy Scout Rule: leave code
   cleaner than you found it, but do not mix large refactors into feature changes).
 
@@ -94,54 +92,38 @@ Also:
 
 | Change | Files |
 |---|---|
-| SSE event shape | `backend/kira/chat/sse.py` + `frontend/src/features/chat/streaming/` |
-| RAG prompt / graph | `backend/kira/chat/rag/prompts/`, `chat/rag/graph.py`, `chat/rag/nodes/` |
-| Intent routing | `backend/kira/chat/intent/` (chain built in `deps.get_classifier`) |
-| New LLM/embedding provider | `backend/kira/providers/<kind>/<name>.py` + its factory |
-| Chunking / extraction | `backend/kira/documents/processing/` |
-| Hybrid search weights | `backend/kira/retrieval/` or `kira/settings.yaml` |
+| Extraction / chunking | `backend/kira/documents/processing/` |
+| Supported upload types | `backend/kira/documents/processing/constants.py` (`SUPPORTED_TYPES`) |
 | New DB column | `backend/kira/db/models.py` + `make db-revision MSG="..."` |
+| Settings | `backend/kira/config.py` (every field must be read by code) + `.env.example` |
 | Wiring of anything | `backend/kira/deps.py` |
+| SSE event shape (phase 4) | `backend/kira/chat/sse.py` + `frontend/src/features/chat/streaming/` |
 
 ## Runtime Behavior
 
 ### Backend startup (`kira/main.py` lifespan)
 
-1. `init_db()` runs Alembic migrations (`kira/db/migrate.py`). A pre-Alembic database is stamped at baseline `0001` first.
-2. Initializes the reranking LLM client and reranking service.
-3. Logs a dependency health table (PostgreSQL, Qdrant, Neo4j, MinIO, Redis, Celery, embedding, reranker, LLM, OCR, Docling).
-   A DOWN service does not stop startup; it fails when used.
+1. `init_db()` runs Alembic migrations (`kira/db/migrate.py`).
+2. Logs a dependency health table (PostgreSQL, Qdrant, MinIO, Redis, Celery, TEI embedding, TEI reranker,
+   PaddleOCR, Docling). A DOWN service does not stop startup; it fails when used.
 
 ### Document upload
 
 ```text
-POST /api/v1/documents/upload -> documents/router.py -> documents/upload.py
+POST /api/v1/documents/upload -> documents/router.py (rejects types outside SUPPORTED_TYPES) -> documents/upload.py
   -> MinIO (providers/storage.py) + documents row (documents/repository.py)
   -> Celery documents.process (documents/tasks.py) -> documents/process.py
-  -> processing/pipeline.py: extract -> clean -> chunk -> embed -> Qdrant + BM25 -> status
+  -> processing/pipeline.py: extract (Docling, PyMuPDF+OCR fallback) -> clean -> chunk -> embed (TEI) -> Qdrant
 ```
 
-Requires Redis and a running worker: `make dev-worker`.
-
-### Chat streaming
-
-```text
-POST /api/v1/chat/stream -> chat/router.py -> chat/sse.py stream_chat_events
-  -> chat/messages.py (load/create conversation, history)
-  -> deps.get_chat_use_case() -> chat/graph.py: classify (chat/intent) -> dispatch handler
-     conversational | rag (chat/rag LangGraph) | drafting | legal_qa (LEGAL_ENABLED=true)
-  -> SSE events -> chat/messages.py saves user + assistant messages
-```
-
-The frontend parses SSE events in `frontend/src/features/chat/streaming/`. Change both sides together.
+Requires Redis and a running worker: `make dev-worker`. User document text is never written to local disk.
 
 ## Configuration Notes
 
 - `.env` lives at the repo root; `kira/config.py` reads it from there (or from the working directory).
 - `JWT_SECRET_KEY` is required. `APP_ENV=production` rejects known default secrets.
 - Ports: backend `8006`, frontend dev `3001`, Docker frontend `3002`, PostgreSQL host port from `.env`.
-- Qdrant vector size (default 1024) must match the embedding output.
-- Legal features need the `neo4j` service, `NEO4J_*` settings and `LEGAL_ENABLED=true`.
+- Qdrant vector size (`TEI_EMBEDDING_DIM`, default 1024) must match the embedding output.
 
 ## Commands
 
@@ -159,7 +141,7 @@ make test-integration  # needs make infra
 make test-frontend     # vitest
 make lint              # ruff + eslint
 make format            # ruff format + eslint --fix
-make deploy / deploy-tunnel / deploy-stop
+make deploy / deploy-stop
 ```
 
 ## Verification Before Committing
@@ -192,7 +174,7 @@ providers or the frontend API clients.
 - Frontend: component files `PascalCase.tsx`, other modules `kebab-case.ts`, imports via `@/`.
   Feature code lives in `src/features/<feature>/` (components, hooks, stores, `api.ts`);
   shared UI in `src/components/{ui,layout,common}`; shared helpers in `src/lib/` (`lib/api/http.ts`).
-- Docs: setup/product changes in `README.md`, assistant/developer guidance here, deep dives in `docs/`.
+- Docs: setup/product changes in `README.md`, assistant/developer guidance here, design in `docs/`.
 
 ## Git
 

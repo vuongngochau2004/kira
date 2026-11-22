@@ -162,18 +162,9 @@ def should_fallback_to_ocr(quality_issues: list[str], fallback_score: int = 3) -
 
 
 # Backward-compatible private aliases
-_is_low_quality_text = is_low_quality_text
-_analyze_vietnamese_text_quality = analyze_vietnamese_text_quality
-_vietnamese_text_quality_issues = vietnamese_text_quality_issues
-_should_fallback_to_ocr = should_fallback_to_ocr
-
 __all__ = [
-    "is_low_quality_text",
     "analyze_vietnamese_text_quality",
-    "vietnamese_text_quality_issues",
+    "is_low_quality_text",
     "should_fallback_to_ocr",
-    "_is_low_quality_text",
-    "_analyze_vietnamese_text_quality",
-    "_vietnamese_text_quality_issues",
-    "_should_fallback_to_ocr",
+    "vietnamese_text_quality_issues",
 ]

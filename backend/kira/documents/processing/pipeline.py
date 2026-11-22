@@ -1,7 +1,4 @@
-"""Document processing ETL pipeline.
-
-Migrated from src/ingestion/pipelines.py
-"""
+"""Document ingestion pipeline: extract -> clean -> chunk -> embed -> Qdrant."""
 
 import asyncio
 import logging
@@ -10,7 +7,6 @@ import uuid
 from pathlib import Path
 from uuid import UUID
 
-from kira.config import REPO_ROOT
 from kira.constants import (
     ERR_EXTRACTION_FAILED,
     ERR_NO_CHUNKS,
@@ -23,7 +19,7 @@ from kira.documents.processing.cleaner import clean_document
 from kira.documents.processing.extractor import extract_content_sync
 from kira.documents.processing.models import Chunk
 from kira.documents.repository import DocumentRepository
-from kira.providers.embedding.base import EmbeddingPort
+from kira.providers.embedding import TEIEmbedding
 from kira.providers.ocr import PaddleOCR
 from kira.providers.storage import MinioStorage
 from kira.providers.vector_store import QdrantVectorStore, VectorDocument
@@ -38,7 +34,7 @@ async def process_document(
     user_id: UUID,
     storage_path: str,
     storage: MinioStorage,
-    embedding: EmbeddingPort,
+    embedding: TEIEmbedding,
     vector_store: QdrantVectorStore,
     ocr: PaddleOCR,
     repository: DocumentRepository,
@@ -104,7 +100,7 @@ def _process_sync(
     user_id: UUID,
     storage_path: str,
     file_bytes: bytes,
-    embedding: EmbeddingPort,
+    embedding: TEIEmbedding,
     vector_store: QdrantVectorStore,
     ocr: PaddleOCR,
 ) -> dict:
@@ -131,32 +127,6 @@ def _process_sync(
             ext_method.upper(),
             len(extraction_result.text),
         )
-
-        # Export OCR text for inspection if OCR was used
-        if extraction_result.metadata.get("ocr_used", False):
-            try:
-                project_root = REPO_ROOT
-                output_dir = project_root / "data" / "output"
-                output_dir.mkdir(parents=True, exist_ok=True)
-                output_file = output_dir / f"{document_id}.txt"
-
-                header_info = (
-                    f"==================================================\n"
-                    f"OCR EXPORT FOR INSPECTION\n"
-                    f"Document ID: {document_id}\n"
-                    f"Original Storage Path: {storage_path}\n"
-                    f"Extractor: {extraction_result.metadata.get('extractor')}\n"
-                    f"OCR Pages: {extraction_result.metadata.get('ocr_pages')}\n"
-                    f"==================================================\n\n"
-                )
-
-                with open(output_file, "w", encoding="utf-8") as f:
-                    f.write(header_info)
-                    f.write(extraction_result.text)
-
-                logger.info("OCR output successfully exported for inspection to: %s", output_file)
-            except Exception as e:
-                logger.warning("Failed to export OCR text: %s", e)
 
         logger.info("[Step 3/7] Cleaning document text...")
         cleaned_text = clean_document(extraction_result.text)

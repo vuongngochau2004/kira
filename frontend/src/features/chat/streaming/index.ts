@@ -17,20 +17,8 @@ export {
   ensureFlatSources,
   type StreamingState,
   type MessageState,
-  type Attachment,
   type RoutingInfo,
   type RetrievalStage,
   type SourceChunk,
   type RawCitationItem,
 } from '@/features/chat/streaming/streaming-state-builder'
-
-export {
-  toPipelineSteps,
-  hasGraphSteps,
-  describePipelineStep,
-  formatDuration,
-  totalDurationMs,
-  type PipelineStep,
-  type PipelineStepView,
-  type PipelineStepTone,
-} from '@/features/chat/streaming/pipeline-trace'

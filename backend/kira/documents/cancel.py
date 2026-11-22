@@ -9,7 +9,6 @@ from kira.documents.repository import DocumentRepository
 from kira.documents.schemas import CancelDocumentRequest, DocumentCancelResult
 from kira.providers.storage import MinioStorage
 from kira.providers.vector_store import QdrantVectorStore
-from kira.retrieval.bm25 import BM25KeywordIndexAdapter
 from kira.worker import CeleryTaskQueue
 
 logger = logging.getLogger(__name__)
@@ -21,14 +20,12 @@ class CancelDocument:
     def __init__(
         self,
         repository: DocumentRepository,
-        keyword_index: BM25KeywordIndexAdapter,
         vector_store: QdrantVectorStore,
         storage: MinioStorage,
         task_queue: CeleryTaskQueue,
     ):
         """Initialize document cancellation service."""
         self.repository = repository
-        self.keyword_index = keyword_index
         self.vector_store = vector_store
         self.storage = storage
         self.task_queue = task_queue
@@ -123,7 +120,6 @@ class CancelDocument:
         """Attempt cleanup for resources that may have been partially created."""
         errors: dict[str, str] = {}
         cleanup_steps: list[tuple[str, Callable[[], Awaitable[None]]]] = [
-            ("bm25", lambda: self.keyword_index.remove_document(str(user_id), str(document_id))),
             ("qdrant", lambda: self.vector_store.delete_document(document_id)),
         ]
         if storage_path:

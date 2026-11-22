@@ -12,30 +12,15 @@ def test_clean_document_preserves_page_markers_when_stripping_html() -> None:
     assert "Điều 1. Nội dung" in cleaned
 
 
-def test_legal_chunking_uses_paragraph_boundaries_for_large_sections() -> None:
-    text = "\n\n".join(
-        [
-            "<!-- page 1 -->",
-            "Điều 1. Quy định kiểm thử",
-            "Đoạn mở đầu của điều khoản với nội dung đủ dài để được tính như một khối riêng.",
-            "- Khiển trách: áp dụng đối với thí sinh vi phạm một lần trong phòng thi.",
-            "- Cảnh cáo: áp dụng đối với thí sinh tiếp tục vi phạm trong thời gian thi.",
-            "<!-- page 2 -->",
-            "- Đình chỉ thi: áp dụng đối với thí sinh mang tài liệu vào phòng thi.",
-            "- Buộc thôi học: áp dụng đối với hành vi vi phạm nghiêm trọng theo quy định.",
-        ]
-    )
+def test_chunk_document_splits_long_text_into_bounded_chunks() -> None:
+    paragraphs = [f"Đoạn {i}. " + "Nội dung quy trình nội bộ. " * 40 for i in range(6)]
 
-    chunks = chunk_document(
-        text,
-        document_id="doc-1",
-        chunk_size=45,
-        chunk_overlap=10,
-    )
+    chunks = chunk_document("\n\n".join(paragraphs), document_id="doc-1", chunk_size=200)
 
     assert len(chunks) > 1
-    assert all(chunk.metadata["chunking_strategy"] == "legal_structure" for chunk in chunks)
-    assert chunks[0].metadata.get("page_start") == 1
-    assert any(chunk.metadata.get("page_start") == 1 for chunk in chunks)
-    assert any(chunk.metadata.get("page_start") == 2 for chunk in chunks)
-    assert all(chunk.content.startswith(("<!-- page", "Điều", "Đoạn", "- ")) for chunk in chunks)
+    assert all(chunk.token_count <= 200 for chunk in chunks)
+    assert [chunk.index for chunk in chunks] == list(range(len(chunks)))
+
+
+def test_chunk_document_returns_nothing_for_blank_text() -> None:
+    assert chunk_document("   \n\n  ") == []

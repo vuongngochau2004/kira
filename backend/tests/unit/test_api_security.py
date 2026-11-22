@@ -1,10 +1,7 @@
-"""Security regressions for bounded uploads and RAG stream disclosure."""
+"""Security regressions: bounded uploads, download auth, message persistence, rate limits."""
 
-import asyncio
 import io
-import json
 import uuid
-from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import cast
 
@@ -19,31 +16,17 @@ from kira.auth import rate_limit
 from kira.auth.dependencies import get_current_user
 from kira.chat import messages as chat_messages
 from kira.chat import repository as conversation_repository
-from kira.chat import sse as chat_sse
-from kira.chat.handlers.rag import RAGHandler
-from kira.chat.intent.base import ClassificationResult, Intent
-from kira.chat.rag.dto import RAGExecutionResult
 from kira.db.models import Conversation, Message
 from kira.db.session import get_session
 from kira.documents import router as document_endpoints
-from kira.legal import router as legal_endpoints
 
 
-@pytest.mark.parametrize(
-    ("module", "reader", "limit_name"),
-    [
-        (document_endpoints, document_endpoints._read_bounded_upload, "MAX_UPLOAD_FILE_BYTES"),
-        (legal_endpoints, legal_endpoints._read_bounded_legal_upload, "MAX_LEGAL_UPLOAD_BYTES"),
-    ],
-)
-async def test_upload_reader_rejects_oversized_file(
-    monkeypatch: pytest.MonkeyPatch, module: object, reader: object, limit_name: str
-) -> None:
-    monkeypatch.setattr(module, limit_name, 3)
+async def test_upload_reader_rejects_oversized_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(document_endpoints, "MAX_UPLOAD_FILE_BYTES", 3)
     file = UploadFile(file=io.BytesIO(b"1234"), filename="large.txt")
 
     with pytest.raises(HTTPException) as error:
-        await reader(file)
+        await document_endpoints._read_bounded_upload(file)
 
     assert error.value.status_code == 413
 
@@ -90,113 +73,6 @@ def test_document_upload_rejects_more_than_ten_files() -> None:
     response = TestClient(app).post("/documents/upload", files=files)
 
     assert response.status_code == 413
-
-
-class RejectingRagService:
-    async def run_stream(self, **kwargs: object) -> AsyncIterator[dict[str, object]]:
-        yield {"mode": "custom", "chunk": {"kind": "attempt_start", "attempt": 1}}
-        yield {
-            "mode": "custom",
-            "chunk": {"kind": "token", "attempt": 1, "text": "Unverified answer"},
-        }
-        yield {"mode": "updates", "chunk": {"quality": {"should_fallback": True}}}
-
-    async def finalize(self, query: str, state: dict[str, object]) -> RAGExecutionResult:
-        return RAGExecutionResult(
-            content="Insufficient evidence.",
-            citations=[],
-            metadata={"rejection_detected": True},
-            rejected=True,
-        )
-
-
-async def test_rag_preview_is_marked_and_replaced_by_verified_final_content() -> None:
-    handler = RAGHandler(RejectingRagService())
-    classification = ClassificationResult(intent=Intent.RAG, confidence=0.9)
-
-    events = [event async for event in handler.handle_stream("question", "user-1", classification)]
-
-    assert [event["data"] for event in events if event["type"] == "content"] == [
-        {"text": "Unverified answer", "provisional": True, "attempt": 1}
-    ]
-    assert [event["data"] for event in events if event["type"] == "content_replace"] == [
-        {"text": "Insufficient evidence.", "provisional": False}
-    ]
-    assert events[-2]["data"]["citations"] == []
-    assert events[-1]["type"] == "done"
-
-
-class RetryingRagService(RejectingRagService):
-    async def run_stream(self, **kwargs: object) -> AsyncIterator[dict[str, object]]:
-        yield {"mode": "custom", "chunk": {"kind": "attempt_start", "attempt": 1}}
-        yield {"mode": "custom", "chunk": {"kind": "token", "attempt": 1, "text": "bad"}}
-        yield {"mode": "custom", "chunk": {"kind": "attempt_start", "attempt": 2}}
-        yield {"mode": "custom", "chunk": {"kind": "token", "attempt": 2, "text": "good"}}
-        yield {"mode": "updates", "chunk": {"quality": {"is_final": True}}}
-
-    async def finalize(self, query: str, state: dict[str, object]) -> RAGExecutionResult:
-        return RAGExecutionResult(content="good", citations=[], metadata={})
-
-
-async def test_rag_retry_clears_previous_attempt_before_new_tokens() -> None:
-    handler = RAGHandler(RetryingRagService())
-    classification = ClassificationResult(intent=Intent.RAG, confidence=0.9)
-    events = [event async for event in handler.handle_stream("question", "user-1", classification)]
-
-    content_events = [event for event in events if event["type"] in {"content", "content_replace"}]
-    assert [event["data"] for event in content_events] == [
-        {"text": "bad", "provisional": True, "attempt": 1},
-        {"text": "", "provisional": True, "attempt": 2},
-        {"text": "good", "provisional": True, "attempt": 2},
-        {"text": "good", "provisional": False},
-    ]
-
-
-class FailedRagService(RejectingRagService):
-    async def run_stream(self, **kwargs: object) -> AsyncIterator[dict[str, object]]:
-        yield {"mode": "custom", "chunk": {"kind": "attempt_start", "attempt": 1}}
-        yield {"mode": "custom", "chunk": {"kind": "token", "attempt": 1, "text": "draft"}}
-        yield {"mode": "error", "chunk": RuntimeError("internal provider detail")}
-
-    async def finalize(self, query: str, state: dict[str, object]) -> RAGExecutionResult:
-        raise AssertionError("A failed stream must not finalize a draft")
-
-
-async def test_rag_stream_error_clears_preview_without_finalizing_draft() -> None:
-    handler = RAGHandler(FailedRagService())
-    classification = ClassificationResult(intent=Intent.RAG, confidence=0.9)
-
-    events = [event async for event in handler.handle_stream("question", "user-1", classification)]
-
-    assert [event["type"] for event in events if event["type"] in {"error", "done"}] == [
-        "error",
-        "done",
-    ]
-    assert [event["data"] for event in events if event["type"] == "content_replace"] == [
-        {"text": "", "provisional": True}
-    ]
-    assert not any(event["type"] == "metadata" for event in events)
-    assert "internal provider detail" not in str(events)
-
-
-class FakeStreamUseCase:
-    def __init__(self, *, wait_for_cancel: bool = False) -> None:
-        self.wait_for_cancel = wait_for_cancel
-        self.closed = False
-
-    async def execute_stream(self, query: object) -> AsyncIterator[dict[str, object]]:
-        try:
-            yield {
-                "type": "content",
-                "data": {"text": "unverified", "provisional": True, "attempt": 1},
-            }
-            if self.wait_for_cancel:
-                await asyncio.Event().wait()
-            yield {"type": "content_replace", "data": {"text": "verified", "provisional": False}}
-            yield {"type": "metadata", "data": {"citations": []}}
-            yield {"type": "done"}
-        finally:
-            self.closed = True
 
 
 async def test_stream_message_pair_commits_once_after_both_inserts(
@@ -288,123 +164,19 @@ async def test_chat_repository_flushes_ids_without_early_commit() -> None:
     assert session.commits == 0
 
 
-async def test_stream_saves_only_authoritative_replacement(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    use_case = FakeStreamUseCase()
+@pytest.mark.parametrize("filename", ["slides.pptx", "photo.png", "no-extension"])
+def test_document_upload_rejects_unsupported_types(filename: str) -> None:
+    app = FastAPI()
+    app.include_router(document_endpoints.router, prefix="/documents")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id="user-1")
+    app.dependency_overrides[get_session] = lambda: None
+    app.dependency_overrides[document_endpoints.limit_document_upload] = lambda: None
 
-    def get_use_case() -> FakeStreamUseCase:
-        return use_case
+    response = TestClient(app).post(
+        "/documents/upload", files=[("file", (filename, b"x", "application/octet-stream"))]
+    )
 
-    saved_content: list[str] = []
-
-    async def save_messages(
-        conversation_id: uuid.UUID | None,
-        user_id: uuid.UUID,
-        query: str,
-        full_content: list[str],
-        citations: list[object],
-        metadata: dict[str, object],
-        db: object,
-    ) -> tuple[uuid.UUID, uuid.UUID]:
-        saved_content.extend(full_content)
-        return uuid.uuid4(), uuid.uuid4()
-
-    monkeypatch.setattr(chat_sse, "get_chat_use_case", get_use_case)
-    monkeypatch.setattr(chat_sse, "save_streamed_messages", save_messages)
-    stream = chat_sse.stream_chat_events("question", uuid.uuid4(), None, None)
-    events = [json.loads(item.removeprefix("data: ")) for item in [event async for event in stream]]
-
-    assert saved_content == ["verified"]
-    assert [event["type"] for event in events].count("metadata") == 1
-    assert [event["type"] for event in events].count("done") == 1
-    assert use_case.closed
-
-
-async def test_handler_error_events_are_not_duplicated_by_sse_endpoint(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A handler reset/error/done sequence must not trigger another reset or save."""
-
-    class FailingUseCase:
-        async def execute_stream(self, query: object) -> AsyncIterator[dict[str, object]]:
-            yield {
-                "type": "content",
-                "data": {"text": "draft", "provisional": True, "attempt": 1},
-            }
-            yield {"type": "content_replace", "data": {"text": "", "provisional": True}}
-            yield {"type": "error", "data": {"error": "internal provider detail"}}
-            yield {"type": "done"}
-
-    def get_use_case() -> FailingUseCase:
-        return FailingUseCase()
-
-    async def fail_save(*args: object, **kwargs: object) -> None:
-        raise AssertionError("A failed preview must not be saved")
-
-    monkeypatch.setattr(chat_sse, "get_chat_use_case", get_use_case)
-    monkeypatch.setattr(chat_sse, "save_streamed_messages", fail_save)
-    stream = chat_sse.stream_chat_events("question", uuid.uuid4(), None, None)
-    events = [json.loads(item.removeprefix("data: ")) async for item in stream]
-    types = [event["type"] for event in events]
-
-    assert types == ["content", "content_replace", "error", "done"]
-    assert events[1]["data"] == {"text": "", "provisional": True}
-    assert events[2]["data"] == {"error": "Chat stream failed"}
-    assert "internal provider detail" not in str(events)
-
-
-async def test_closing_sse_stream_closes_upstream_without_saving(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    use_case = FakeStreamUseCase(wait_for_cancel=True)
-
-    def get_use_case() -> FakeStreamUseCase:
-        return use_case
-
-    async def fail_save(*args: object, **kwargs: object) -> None:
-        raise AssertionError("A cancelled preview must not be saved")
-
-    monkeypatch.setattr(chat_sse, "get_chat_use_case", get_use_case)
-    monkeypatch.setattr(chat_sse, "save_streamed_messages", fail_save)
-    stream = chat_sse.stream_chat_events("question", uuid.uuid4(), None, None)
-    first_event = json.loads((await anext(stream)).removeprefix("data: "))
-    assert first_event["type"] == "content"
-    await stream.aclose()
-    assert use_case.closed
-
-
-async def test_stream_error_and_done_emit_one_terminal_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A handler error after a preview must not duplicate terminal SSE events."""
-
-    class FailedStreamUseCase:
-        async def execute_stream(self, query: object) -> AsyncIterator[dict[str, object]]:
-            yield {
-                "type": "content",
-                "data": {"text": "draft", "provisional": True, "attempt": 1},
-            }
-            yield {"type": "content_replace", "data": {"text": "", "provisional": True}}
-            yield {"type": "error", "data": {"error": "private provider detail"}}
-            yield {"type": "done"}
-
-    def get_use_case() -> FailedStreamUseCase:
-        return FailedStreamUseCase()
-
-    async def fail_save(*args: object, **kwargs: object) -> None:
-        raise AssertionError("Failed stream must not persist a draft")
-
-    monkeypatch.setattr(chat_sse, "get_chat_use_case", get_use_case)
-    monkeypatch.setattr(chat_sse, "save_streamed_messages", fail_save)
-
-    stream = chat_sse.stream_chat_events("question", uuid.uuid4(), None, None)
-    events = [json.loads(event.removeprefix("data: ")) async for event in stream]
-
-    assert [item["type"] for item in events].count("content_replace") == 1
-    assert [item["type"] for item in events].count("error") == 1
-    assert [item["type"] for item in events].count("done") == 1
-    assert "private provider detail" not in str(events)
+    assert response.status_code == 415
 
 
 class FakeRedis:

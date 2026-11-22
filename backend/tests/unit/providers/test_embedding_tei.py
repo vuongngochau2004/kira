@@ -1,18 +1,17 @@
-"""Unit tests for TEIEmbeddingAdapter (DUT AI BAAI/bge-m3)."""
+"""Unit tests for TEIEmbedding."""
 
 from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
 
-from kira.config import EmbeddingProvider, settings
-from kira.providers.embedding.factory import create_embedding_adapter
-from kira.providers.embedding.tei import TEIEmbeddingAdapter
+from kira.config import settings
+from kira.providers.embedding import TEIEmbedding
 
 
 @pytest.fixture
 def tei_adapter():
-    return TEIEmbeddingAdapter(
+    return TEIEmbedding(
         base_url="https://test-tei.example.com",
         api_key="test-key",
         model="BAAI/bge-m3",
@@ -90,7 +89,7 @@ async def test_embed_batch_fallback_openai_compat(tei_adapter):
 
 @pytest.mark.asyncio
 async def test_embed_batch_splits_into_configured_batch_size():
-    adapter = TEIEmbeddingAdapter(base_url="https://test-tei.example.com", batch_size=8)
+    adapter = TEIEmbedding(base_url="https://test-tei.example.com", batch_size=8)
     texts = [f"Câu {i}" for i in range(20)]
 
     async def fake_post(url, json, headers):
@@ -109,7 +108,7 @@ def test_tei_adapter_defaults_come_from_settings(monkeypatch):
     monkeypatch.setattr(settings, "tei_embed_batch_size", 5)
     monkeypatch.setattr(settings, "tei_timeout_seconds", 77.0)
 
-    adapter = TEIEmbeddingAdapter(base_url="https://test-tei.example.com")
+    adapter = TEIEmbedding(base_url="https://test-tei.example.com")
 
     assert adapter._batch_size == 5
     assert adapter._timeout == 77.0
@@ -142,22 +141,3 @@ async def test_health_check_failure(tei_adapter):
 
         is_healthy = await tei_adapter.health_check()
         assert is_healthy is False
-
-
-@pytest.mark.asyncio
-async def test_health_check_does_not_accept_generic_health_when_embedding_is_down(tei_adapter):
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.side_effect = [
-            httpx.Response(503),
-            httpx.Response(200),
-        ]
-
-        assert await tei_adapter.health_check() is False
-
-    assert mock_get.await_count == 1
-
-
-def test_factory_creates_tei_adapter(monkeypatch):
-    monkeypatch.setattr(settings, "embedding_provider", EmbeddingProvider.TEI)
-    adapter = create_embedding_adapter()
-    assert isinstance(adapter, TEIEmbeddingAdapter)

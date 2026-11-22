@@ -30,14 +30,4 @@ def count_tokens(
     return len(encoding.encode(text))
 
 
-# Backward-compatible private aliases
-_get_encoding = get_encoding
-_count_tokens = count_tokens
-
-__all__ = [
-    "CharacterEncodingFallback",
-    "get_encoding",
-    "count_tokens",
-    "_get_encoding",
-    "_count_tokens",
-]
+__all__ = ["CharacterEncodingFallback", "count_tokens", "get_encoding"]

@@ -1,20 +1,16 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback, memo, useMemo } from 'react'
-import { BookOpen, Check, Copy, Download, FileText, Pencil, Send, Square, Upload, X } from 'lucide-react'
+import { BookOpen, Check, Copy, Pencil, Send, Square, Upload, X } from 'lucide-react'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
 
 import { SourceCitation } from '@/features/chat/components/SourceCitation'
 import { StreamingText } from '@/features/chat/components/StreamingText'
-import { PipelineTrace } from '@/features/chat/components/PipelineTrace'
 import { CitationRichText } from '@/features/chat/components/CitationRichText'
 import type { CitationSource, VerificationStats } from '@/features/chat/components/CitationPanel'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
 import { KIRAWelcome } from '@/components/common/KiraLogo'
-import { LegalAnswerNote } from '@/features/legal/components/LegalAnswerNote'
-import type { LegalAnswerInfo } from '@/features/legal/types'
-import { hasGraphSteps, type Attachment, type PipelineStep } from '@/features/chat/streaming'
 
 // ==================== Types ====================
 
@@ -41,7 +37,6 @@ export interface Message {
   content: string
   timestamp: Date
   sources?: SourceChunk[]
-  attachments?: Attachment[]
   isStreaming?: boolean
   streamingState?: 'connecting' | 'routing' | 'retrieving' | 'generating' | 'complete' | 'stopped' | 'error'
   provisional?: boolean
@@ -49,8 +44,6 @@ export interface Message {
   use_new_citation_format?: boolean  // Use [source:chunk_id] format
   isOptimistic?: boolean  // NEW: Mark optimistic messages for UI indication
   unsaved?: boolean
-  legal?: LegalAnswerInfo  // Applied date(s) and notices of a legal answer
-  pipeline?: PipelineStep[]  // LangGraph trace shown above the answer
 }
 
 interface ChatViewProps {
@@ -96,39 +89,11 @@ function getStreamLabel(message: Message): string | null {
   if (message.provisional) return 'Đang kiểm tra câu trả lời · Bản nháp có thể thay đổi'
   if (!message.isStreaming) return null
 
-  const stage = message.pipeline?.at(-1)?.stage
-  if (stage === 'quality') return 'Đang kiểm tra câu trả lời…'
-  if (stage === 'generation') return 'Đang soạn câu trả lời…'
-  if (stage === 'retrieval') return 'Đang tìm trong tài liệu…'
+  if (message.streamingState === 'generating') return 'Đang soạn câu trả lời…'
   if (message.streamingState === 'retrieving') return 'Đang tìm trong tài liệu…'
   if (message.streamingState === 'routing') return 'Đang chọn cách trả lời…'
   return 'Đang kết nối…'
 }
-
-const MessageAttachments = memo(({ attachments }: { attachments?: Attachment[] }) => {
-  if (!attachments || attachments.length === 0) return null
-
-  return (
-    <div className="mt-3 flex flex-wrap gap-2">
-      {attachments.map((attachment) => (
-        <a
-          key={attachment.id}
-          href={attachment.download_url}
-          download={attachment.filename}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex max-w-full items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
-          title={attachment.filename}
-        >
-          <FileText className="h-4 w-4 shrink-0 text-primary" />
-          <span className="truncate">{attachment.filename}</span>
-          <Download className="h-4 w-4 shrink-0 text-muted-foreground" />
-        </a>
-      ))}
-    </div>
-  )
-})
-MessageAttachments.displayName = 'MessageAttachments'
 
 /**
  * Assistant message component with streaming support
@@ -146,10 +111,6 @@ const AssistantMessage = memo((
 
   return (
     <>
-      {hasGraphSteps(message.pipeline) && (
-        <PipelineTrace steps={message.pipeline} isStreaming={isStreaming} />
-      )}
-
       {/* Content */}
       <div className="text-base py-2 text-foreground">
         {streamLabel && (
@@ -229,10 +190,6 @@ const MessageRow = memo((
         <UserMessage content={message.content} unsaved={message.unsaved} />
       )}
 
-      {message.role === 'assistant' && message.legal && (
-        <LegalAnswerNote info={message.legal} className="mt-2" />
-      )}
-
       {/* Final answer source summary */}
       {message.role === 'assistant' && !message.provisional && !message.isStreaming && message.sources && message.sources.length > 0 && (
         <div className="mt-2">
@@ -241,10 +198,6 @@ const MessageRow = memo((
             onClick={() => onCitationClick(0, message.sources![0])}
           />
         </div>
-      )}
-
-      {message.role === 'assistant' && (
-        <MessageAttachments attachments={message.attachments} />
       )}
 
       <div

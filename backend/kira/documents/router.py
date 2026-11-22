@@ -33,6 +33,7 @@ from kira.deps import (
     get_storage,
     upload_document_service,
 )
+from kira.documents.processing.constants import SUPPORTED_TYPES
 from kira.documents.queries import (
     DownloadDocument,
     GetDocument,
@@ -104,8 +105,8 @@ async def upload_document(
 
     # Process single file first if it's the only one provided (for backward compatibility)
     if file and not files:
-        content = await _read_bounded_upload(file)
         file_ext = _get_file_extension(file.filename or "")
+        content = await _read_bounded_upload(file)
         upload_result = await upload_document_service(db).execute(
             UploadDocumentRequest(
                 file_name=file.filename or "",
@@ -158,6 +159,9 @@ async def upload_document(
             detail="Too many files; maximum is 10",
         )
 
+    for f in all_files:
+        _get_file_extension(f.filename or "")
+
     results = []
     for f in all_files:
         content = await _read_bounded_upload(f)
@@ -206,8 +210,14 @@ async def upload_document(
 
 
 def _get_file_extension(filename: str) -> str:
-    """Extract file extension from filename."""
-    return filename.rsplit(".", 1)[-1] if "." in filename else "txt"
+    """Return the lower-case extension, rejecting types the ingestion pipeline cannot read."""
+    extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if extension not in SUPPORTED_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"Unsupported file type; allowed: {', '.join(sorted(SUPPORTED_TYPES))}",
+        )
+    return extension
 
 
 @router.get("")

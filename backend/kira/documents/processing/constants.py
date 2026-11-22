@@ -2,17 +2,7 @@
 
 import re
 
-SUPPORTED_TYPES = {
-    "pdf",
-    "docx",
-    "pptx",
-    "xlsx",
-    "html",
-    "md",
-    "txt",
-}
-
-OCR_TYPES = {"png", "jpg", "jpeg", "tiff", "bmp", "gif", "webp"}
+SUPPORTED_TYPES = {"pdf", "docx", "txt", "md"}
 
 VIETNAMESE_DIACRITICS = set("áàảãạâấầẩẫậăắằẳẵặéèẻẽẹêếềểễệíìỉĩịóòỏõọôốồổỗộơớờởỡợúùủũụưứừửữựýỳỷỹỵđĐ")
 
@@ -78,9 +68,3 @@ QUALITY_ISSUE_WEIGHTS = {
 }
 
 CLEANER_PAGE_MARKER_PATTERN = re.compile(r"<!--\s*page\s+\d+\s*-->", re.IGNORECASE)
-
-CHUNKER_PAGE_MARKER_PATTERN = re.compile(r"<!--\s*page\s+(\d+)\s*-->")
-
-LEGAL_HEADING_PATTERN = re.compile(
-    r"(?im)^(?:#{1,6}\s*)?(?:\*\*)?\s*(Điều\s+\d+[^\n]*|Chương\s+[IVXLCDM\d]+[^\n]*|Phụ\s*lục[^\n]*)"
-)

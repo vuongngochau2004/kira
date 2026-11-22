@@ -103,49 +103,6 @@ def upgrade() -> None:
         postgresql_where=sa.text("deleted_at IS NULL"),
     )
     op.create_table(
-        "legal_documents",
-        sa.Column("id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False),
-        sa.Column("number", sa.String(length=64), nullable=False),
-        sa.Column("doc_type", sa.String(length=32), nullable=False),
-        sa.Column("title", sa.Text(), nullable=False),
-        sa.Column("issuer", sa.String(length=255), nullable=False),
-        sa.Column("issued_date", sa.Date(), nullable=False),
-        sa.Column("effective_date", sa.Date(), nullable=False),
-        sa.Column("source_url", sa.String(length=1024), nullable=True),
-        sa.Column("file_key", sa.String(length=512), nullable=False),
-        sa.Column("file_type", sa.String(length=16), nullable=False),
-        sa.Column("sha256", sa.String(length=64), nullable=False),
-        sa.Column(
-            "status", sa.String(length=32), server_default=sa.text("'uploaded'"), nullable=False
-        ),
-        sa.Column("parsed_structure", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-        sa.Column(
-            "warnings",
-            postgresql.JSONB(astext_type=sa.Text()),
-            server_default=sa.text("'[]'::jsonb"),
-            nullable=False,
-        ),
-        sa.Column("error_detail", sa.String(length=1000), nullable=True),
-        sa.Column("uploaded_by", sa.UUID(), nullable=False),
-        sa.Column("published_at", sa.DateTime(), nullable=True),
-        sa.Column(
-            "published_keys",
-            postgresql.JSONB(astext_type=sa.Text()),
-            server_default=sa.text("'[]'::jsonb"),
-            nullable=False,
-        ),
-        sa.Column("created_at", sa.DateTime(), server_default=sa.text("NOW()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("NOW()"), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["uploaded_by"],
-            ["users.id"],
-        ),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("number"),
-        sa.UniqueConstraint("sha256"),
-    )
-    op.create_index("idx_legal_document_status", "legal_documents", ["status"], unique=False)
-    op.create_table(
         "document_chunks",
         sa.Column("id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("document_id", sa.UUID(), nullable=False),
@@ -169,91 +126,6 @@ def upgrade() -> None:
     op.create_index("idx_chunk_document", "document_chunks", ["document_id"], unique=False)
     op.create_index(
         "idx_chunk_document_order", "document_chunks", ["document_id", "chunk_index"], unique=False
-    )
-    op.create_table(
-        "document_deletion_jobs",
-        sa.Column("id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False),
-        sa.Column("document_id", sa.UUID(), nullable=False),
-        sa.Column("user_id", sa.UUID(), nullable=False),
-        sa.Column("storage_path", sa.String(length=512), nullable=True),
-        sa.Column(
-            "cleanup_targets",
-            postgresql.JSONB(astext_type=sa.Text()),
-            server_default=sa.text("'[]'::jsonb"),
-            nullable=False,
-        ),
-        sa.Column(
-            "status", sa.String(length=50), server_default=sa.text("'pending'"), nullable=False
-        ),
-        sa.Column("attempts", sa.Integer(), server_default=sa.text("0"), nullable=False),
-        sa.Column("last_error", sa.Text(), nullable=True),
-        sa.Column("next_retry_at", sa.DateTime(), nullable=True),
-        sa.Column("created_at", sa.DateTime(), server_default=sa.text("NOW()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("NOW()"), nullable=False),
-        sa.ForeignKeyConstraint(["document_id"], ["documents.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(
-            ["user_id"],
-            ["users.id"],
-        ),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(
-        "idx_document_deletion_job_document",
-        "document_deletion_jobs",
-        ["document_id"],
-        unique=False,
-    )
-    op.create_index(
-        "idx_document_deletion_job_status",
-        "document_deletion_jobs",
-        ["status", "next_retry_at"],
-        unique=False,
-    )
-    op.create_table(
-        "legal_relation_candidates",
-        sa.Column("id", sa.UUID(), server_default=sa.text("gen_random_uuid()"), nullable=False),
-        sa.Column("legal_document_id", sa.UUID(), nullable=False),
-        sa.Column("type", sa.String(length=16), nullable=False),
-        sa.Column("source_provision_key", sa.String(length=160), nullable=True),
-        sa.Column("target_number", sa.String(length=64), nullable=False),
-        sa.Column("target_provision_ref", sa.String(length=64), nullable=True),
-        sa.Column("effective_date", sa.Date(), nullable=False),
-        sa.Column("new_text", sa.Text(), nullable=True),
-        sa.Column("evidence_text", sa.Text(), nullable=False),
-        sa.Column("evidence_page", sa.Integer(), nullable=True),
-        sa.Column("extractor", sa.String(length=16), nullable=False),
-        sa.Column("confidence", sa.Float(), nullable=False),
-        sa.Column(
-            "status", sa.String(length=32), server_default=sa.text("'pending'"), nullable=False
-        ),
-        sa.Column(
-            "flags",
-            postgresql.JSONB(astext_type=sa.Text()),
-            server_default=sa.text("'[]'::jsonb"),
-            nullable=False,
-        ),
-        sa.Column("reviewed_by", sa.UUID(), nullable=True),
-        sa.Column("reviewed_at", sa.DateTime(), nullable=True),
-        sa.Column("review_note", sa.String(length=1000), nullable=True),
-        sa.Column("created_at", sa.DateTime(), server_default=sa.text("NOW()"), nullable=False),
-        sa.ForeignKeyConstraint(["legal_document_id"], ["legal_documents.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(
-            ["reviewed_by"],
-            ["users.id"],
-        ),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(
-        "idx_legal_candidate_document",
-        "legal_relation_candidates",
-        ["legal_document_id"],
-        unique=False,
-    )
-    op.create_index(
-        "idx_legal_candidate_target",
-        "legal_relation_candidates",
-        ["target_number", "status"],
-        unique=False,
     )
     op.create_table(
         "messages",
@@ -288,17 +160,9 @@ def downgrade() -> None:
     # ### commands auto generated by Alembic - please adjust! ###
     op.drop_index("idx_message_conversation", table_name="messages")
     op.drop_table("messages")
-    op.drop_index("idx_legal_candidate_target", table_name="legal_relation_candidates")
-    op.drop_index("idx_legal_candidate_document", table_name="legal_relation_candidates")
-    op.drop_table("legal_relation_candidates")
-    op.drop_index("idx_document_deletion_job_status", table_name="document_deletion_jobs")
-    op.drop_index("idx_document_deletion_job_document", table_name="document_deletion_jobs")
-    op.drop_table("document_deletion_jobs")
     op.drop_index("idx_chunk_document_order", table_name="document_chunks")
     op.drop_index("idx_chunk_document", table_name="document_chunks")
     op.drop_table("document_chunks")
-    op.drop_index("idx_legal_document_status", table_name="legal_documents")
-    op.drop_table("legal_documents")
     op.drop_index(
         "idx_document_user", table_name="documents", postgresql_where=sa.text("deleted_at IS NULL")
     )

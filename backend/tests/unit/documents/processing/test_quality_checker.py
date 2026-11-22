@@ -1,7 +1,7 @@
-from kira.documents.processing.extractor import (
-    _analyze_vietnamese_text_quality,
-    _should_fallback_to_ocr,
-    _vietnamese_text_quality_issues,
+from kira.documents.processing.quality_checker import (
+    analyze_vietnamese_text_quality,
+    should_fallback_to_ocr,
+    vietnamese_text_quality_issues,
 )
 
 
@@ -16,14 +16,14 @@ def test_vietnamese_quality_gate_flags_corrupted_text_layer() -> None:
         "Cac don vi, to chuc va ca nhan co lien quan chiu trach nhiem thi hanh"
     )
 
-    issues = _vietnamese_text_quality_issues(text, lang="vi")
-    report = _analyze_vietnamese_text_quality(text, lang="vi")
+    issues = vietnamese_text_quality_issues(text, lang="vi")
+    report = analyze_vietnamese_text_quality(text, lang="vi")
 
     assert "many_unaccented_vietnamese_terms" in issues
     assert "mojibake_or_placeholder_chars" in issues
     assert report.score >= 3
     assert report.should_fallback
-    assert _should_fallback_to_ocr(issues)
+    assert should_fallback_to_ocr(issues)
 
 
 def test_vietnamese_quality_gate_accepts_clean_ocr_text() -> None:
@@ -34,11 +34,11 @@ def test_vietnamese_quality_gate_accepts_clean_ocr_text() -> None:
         "Về việc ban hành Quy định mời thỉnh giảng và quản lý công tác thỉnh giảng"
     )
 
-    assert _vietnamese_text_quality_issues(text, lang="vi") == []
-    assert _analyze_vietnamese_text_quality(text, lang="vi").score == 0
+    assert vietnamese_text_quality_issues(text, lang="vi") == []
+    assert analyze_vietnamese_text_quality(text, lang="vi").score == 0
 
 
 def test_vietnamese_quality_gate_does_not_fallback_on_single_minor_issue() -> None:
     issues = ["html_entities_in_text"]
 
-    assert not _should_fallback_to_ocr(issues)
+    assert not should_fallback_to_ocr(issues)

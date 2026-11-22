@@ -78,9 +78,6 @@ plans/
 scratch/
 data/
 
-docs/deepeval-rag-evaluation.md
-docs/ingested-chunk-evaluation-workflow.md
-docs/examples/evaluation/golden_sample.json
 docs_to_upload/
 dataset/
 docs_eval_sample/
@@ -91,4 +88,3 @@ reports/
 # Local AI-assistant tooling (kept out of the repo)
 .codex/
 .superpowers/
-.deepeval/

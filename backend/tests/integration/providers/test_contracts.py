@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from kira.providers.embedding.api import EmbeddingAPIAdapter
+from kira.providers.embedding import TEIEmbedding
 from kira.providers.storage import MinioStorage
 from kira.providers.vector_store import QdrantVectorStore
 
@@ -27,8 +27,8 @@ async def test_external_adapter_health_contracts():
 
 @pytest.mark.asyncio
 async def test_embedding_adapter_health_contract():
-    """Run only when a separately deployed embedding API is available."""
+    """Run only when a TEI embedding server is running."""
     if os.getenv("RUN_EMBEDDING_INTEGRATION") != "1":
-        pytest.skip("Set RUN_EMBEDDING_INTEGRATION=1 with an embedding API running")
+        pytest.skip("Set RUN_EMBEDDING_INTEGRATION=1 with a TEI embedding server running")
 
-    assert await EmbeddingAPIAdapter().health_check()
+    assert await TEIEmbedding().health_check()

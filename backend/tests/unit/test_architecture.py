@@ -12,17 +12,10 @@ TESTS_UNIT = Path(__file__).resolve().parent
 
 # Modules allowed to pull objects from kira.deps: HTTP/task/CLI entry points.
 DEPS_CONSUMERS = {"main.py", "router.py", "sse.py", "dependencies.py", "tasks.py", "cli.py"}
-DEPS_CONSUMER_FILES = {"pipeline_lab/service.py"}  # admin tool that inspects the live chain
 
-# Interfaces (ABC/Protocol) are only for things with several implementations.
-INTERFACE_FILES = {
-    "providers/llm/base.py",
-    "providers/embedding/base.py",
-    "chat/intent/base.py",
-    "chat/handlers/base.py",
-    "legal/ports.py",
-    "legal/graph/base.py",
-}
+# Interfaces (ABC/Protocol) are only for things with several real implementations.
+# None exist today; add a path here together with the second implementation.
+INTERFACE_FILES: set[str] = set()
 
 
 def _sources() -> list[Path]:
@@ -73,7 +66,6 @@ def test_only_entry_points_use_the_wiring_module() -> None:
         for p in _sources()
         if p.name != "deps.py"
         and p.name not in DEPS_CONSUMERS
-        and _rel(p) not in DEPS_CONSUMER_FILES
         and any(m == "kira.deps" or m.startswith("kira.deps.") for m in _imported_modules(p))
     ]
     assert offenders == [], "services receive their dependencies; only entry points read kira.deps"

@@ -1,7 +1,10 @@
 SHELL := /bin/bash
 # KIRA - Makefile
-.PHONY: help dev backend frontend dev-worker infra infra-stop infra-restart test test-backend test-integration install clean lint eval-rag \
-        deploy deploy-tunnel tunnel-url deploy-logs deploy-stop
+.PHONY: help dev dev-backend dev-worker dev-frontend infra infra-stop infra-restart infra-status \
+        infra-logs deploy deploy-logs deploy-stop install install-backend install-frontend db-reset \
+        db-migrate db-revision test test-backend test-integration test-frontend lint lint-backend \
+        lint-frontend format format-backend format-frontend clean clean-backend clean-frontend \
+        build build-frontend up down setup
 
 # Default target
 .DEFAULT_GOAL := help
@@ -52,7 +55,7 @@ dev-frontend: ## Start frontend only
 
 ##@ Infrastructure
 
-infra: ## Start infrastructure (Postgres, Qdrant, MinIO)
+infra: ## Start infrastructure (Postgres, Qdrant, MinIO, Redis)
 	@echo "$(BLUE)Starting infrastructure...$(NC)"
 	@docker compose up -d
 	@echo "$(GREEN)Infrastructure started$(NC)"
@@ -76,31 +79,20 @@ infra-status: ## Show infrastructure status
 infra-logs: ## Show infrastructure logs
 	@docker compose logs -f
 
-##@ Deployment (Docker + Cloudflare Tunnel)
+##@ Deployment (Docker, on-prem)
 
-deploy: ## Build and run full stack in Docker (frontend on :3002, no tunnel)
+deploy: ## Build and run the full stack in Docker (frontend on :3002)
 	@printf "$(BLUE)Starting KIRA full stack in Docker...$(NC)\n"
 	@docker compose --profile app up -d --build
 	@docker compose --profile app ps
 
-deploy-tunnel: ## Run full stack + Cloudflare Tunnel (Quick Tunnel unless CLOUDFLARE_TUNNEL_TOKEN is set)
-	@printf "$(BLUE)Starting KIRA with Cloudflare Tunnel...$(NC)\n"
-	@docker compose --profile tunnel up -d --build
-	@sleep 5
-	@$(MAKE) --no-print-directory tunnel-url
-
-tunnel-url: ## Print the active Cloudflare Quick Tunnel URL
-	@printf "$(BLUE)Public URL:$(NC)\n"
-	@docker logs kira-simple-tunnel 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -n 1 \
-		|| echo "Not found yet (or Named Tunnel in use). Retry 'make tunnel-url' in a few seconds."
-
 deploy-logs: ## Follow logs of the deployed app containers
-	@docker compose --profile tunnel logs -f api worker frontend cloudflared
+	@docker compose --profile app logs -f api worker frontend
 
-deploy-stop: ## Stop app + tunnel containers (infrastructure keeps running)
+deploy-stop: ## Stop app containers (infrastructure keeps running)
 	@printf "$(BLUE)Stopping KIRA app containers...$(NC)\n"
-	@docker compose --profile tunnel stop cloudflared frontend worker api
-	@docker compose --profile tunnel rm -f cloudflared frontend worker api
+	@docker compose --profile app stop frontend worker api
+	@docker compose --profile app rm -f frontend worker api
 	@printf "$(GREEN)App containers stopped$(NC)\n"
 
 ##@ Installation
@@ -147,14 +139,6 @@ test-backend: ## Run backend unit tests (no Docker services needed)
 test-integration: ## Run backend integration tests (needs `make infra`)
 	@cd $(BACKEND_DIR) && source .venv/bin/activate && pytest -m integration
 
-eval-rag: ## Run DeepEval RAG benchmark. Usage: make eval-rag USER_ID=<uuid> DATASET=docs/examples/evaluation/golden_sample.json
-	@echo "$(BLUE)Running DeepEval RAG benchmark...$(NC)"
-	@cd $(BACKEND_DIR) && source .venv/bin/activate && python -m kira.evaluation.cli run --dataset $${DATASET:-../docs/examples/evaluation/golden_sample.json} --user-id $$USER_ID --output-dir ../reports/evaluation
-
-eval-legal: ## Run the legal QA benchmark. Usage: make eval-legal DATASET=dataset/legal/golden.json
-	@echo "$(BLUE)Running legal QA benchmark...$(NC)"
-	@cd $(BACKEND_DIR) && source .venv/bin/activate && python scripts/validate_legal_eval_dataset.py $${DATASET:-../docs/examples/evaluation/legal_golden_example.json} && python -m kira.evaluation.cli run-legal --dataset $${DATASET:-../docs/examples/evaluation/legal_golden_example.json} --output-dir ../reports/evaluation
-
 test-frontend: ## Run frontend tests
 	@echo "$(BLUE)Running frontend tests...$(NC)"
 	@cd $(FRONTEND_DIR) && npm test
@@ -197,15 +181,6 @@ clean-frontend: ## Clean frontend artifacts
 	@cd $(FRONTEND_DIR) && rm -rf .next out
 	@echo "$(GREEN)Frontend cleaned$(NC)"
 
-charts: ## Generate RAG evaluation charts
-	@echo "$(BLUE)Generating RAG evaluation charts...$(NC)"
-	@cd $(BACKEND_DIR) && .venv/bin/python scripts/generate_rag_evaluation_charts.py
-	@echo "$(GREEN)Charts generated in reports/evaluation/charts$(NC)"
-
-logs: ## Show backend and infrastructure logs
-	@echo "$(BLUE)Backend logs (Ctrl+C to exit):$(NC)"
-	@docker compose logs -f
-
 build: build-frontend ## Build production artifacts
 
 build-frontend: ## Build frontend for production
@@ -219,12 +194,5 @@ up: infra dev ## Start everything (infra + backend + frontend)
 
 down: infra-stop ## Stop everything
 
-rebuild: infra-restart ## Restart infrastructure
-
 setup: install infra ## Full setup (install + start infra)
 	@echo "$(GREEN)Setup complete! Run 'make dev' to start development$(NC)"
-
-# Check if tmux is installed for dev target
-.PHONY: check-tmux
-check-tmux:
-	@command -v tmux >/dev/null 2>&1 || { echo "$(RED)tmux is required for 'make dev'. Install with: brew install tmux$(NC)"; exit 1; }
