@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 
 from kira.constants import DocumentStatus
+from kira.documents.ingest import model_key
 from kira.documents.repository import DocumentRepository
 from kira.documents.schemas import CancelDocumentRequest, DocumentCancelResult
 from kira.providers.storage import MinioStorage
@@ -124,6 +125,9 @@ class CancelDocument:
         ]
         if storage_path:
             cleanup_steps.append(("minio", lambda: self.storage.delete(storage_path)))
+            cleanup_steps.append(
+                ("minio-model", lambda: self.storage.delete(model_key(storage_path)))
+            )
 
         for target, cleanup in cleanup_steps:
             try:

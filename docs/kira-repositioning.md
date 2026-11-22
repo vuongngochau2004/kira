@@ -147,7 +147,7 @@ không phải thêm agent.
 flowchart LR
   subgraph Ingestion["Ingestion (Celery, tất định)"]
     U[Upload] --> S[(MinIO: file gốc)]
-    S --> P[Parse: Docling + OCR theo trang]
+    S --> P[Parse: PyMuPDF + OCR theo trang]
     P --> DM[(DocumentModel JSON<br/>blocks, trang, bbox)]
     DM --> C[Chunk theo cấu trúc<br/>heading path, parent-child]
     C --> E[Embed dense + sparse]
@@ -168,43 +168,50 @@ flowchart LR
 
 ### 4.2 Ingestion: phần đáng đầu tư nhất
 
-**Mô hình tài liệu chuẩn (`DocumentModel`)**, lưu thành JSON trong MinIO cạnh file gốc:
+> **Đã triển khai ở giai đoạn 2** (`backend/kira/documents/ingestion/`, `documents/ingest.py`). Phần dưới mô tả
+> đúng code hiện tại; chỗ nào khác bản đề xuất ban đầu thì có ghi lý do.
+
+**Mô hình tài liệu (`DocumentModel`, `ingestion/model.py`)**, lưu thành JSON trong MinIO ở `<file gốc>.model.json`:
 
 ```text
-DocumentModel
-  document_id, source_sha256, parser_version
-  pages[]: page_no, width, height, ocr_used, ocr_confidence
-  blocks[]: id, page_no, bbox, type (heading|paragraph|table|list|caption|header|footer),
-            level, text, table_cells?, reading_order
+DocumentModel: parser, version, paginated (False với DOCX/TXT)
+  pages[]:  number, width, height, ocr_used, ocr_confidence, error
+  blocks[]: id, page, kind (heading|paragraph|list_item|table|header|footer), level, text, bbox
 ```
 
-Quy tắc:
+**Parser (`ingestion/pdf.py`, `office.py`)**:
 
-1. **Một parser chính: Docling** cho cả PDF số, PDF scan và DOCX. Lấy cấu trúc từ `DoclingDocument`
-   (giữ provenance trang và bbox) thay vì `export_to_markdown()`. Bỏ `pdf_progressive`, `pdf_vlm` và `pdf_pymupdf`
-   khỏi đường chính; giữ PyMuPDF làm fallback khi Docling lỗi hẳn.
-2. **OCR theo trang chứ không theo tài liệu**: trang nào có text layer đạt chất lượng thì dùng luôn; trang không
-   có text hoặc chất lượng kém (`quality_checker.py` đã có) thì đưa qua OCR (PaddleOCR tự host, đã có).
-   Lưu `ocr_confidence` cho từng trang để admin thấy trang nào đọc kém.
-3. **VLM cho trang khó là tùy chọn ở giai đoạn sau**: chỉ bật khi eval cho thấy OCR không đủ, và phải là VLM tự host.
-4. **Bỏ header / footer, số trang, con dấu** theo `type` của block thay vì dùng regex trên text.
-5. **Không ghi text của người dùng ra đĩa local** (sửa D5). Bản debug, nếu cần, nằm trong `DocumentModel`
-   ở MinIO và bị xóa cùng tài liệu.
+1. **PyMuPDF + PaddleOCR là parser PDF duy nhất; không dùng Docling.** Lý do: Docling kéo theo torch (khoảng
+   2–3 GB) và chưa được đo trên scan tiếng Việt; PaddleOCR tiếng Việt đã được triển khai sẵn và trả về toạ độ từng
+   dòng; PyMuPDF đã có bbox, cỡ chữ và `find_tables()`. Chỉ thêm Docling hoặc VLM khi eval cho thấy cần.
+2. **Định tuyến theo từng trang**: một trang đi qua OCR khi (a) có ảnh phủ từ 70% diện tích trang trở lên (bản scan,
+   kể cả khi máy scan đã nhúng sẵn text layer), hoặc (b) text layer hỏng theo `ingestion/quality.py`. Khảo sát
+   33 PDF hành chính thật trong lịch sử repo: **24/33 file không có trang nào có text layer dùng được**, và nhiều
+   file "có text" thực ra mang text layer OCR rác từ phần mềm máy scan. OCR là đường chính, không phải dự phòng.
+3. **Gom dòng thành block (`ingestion/layout.py`)** dùng chung cho text layer và OCR: ghép mảnh cùng hàng, tách cột
+   khi khoảng cách ngang lớn, tách đoạn theo khoảng cách dọc, nhận mục liệt kê.
+4. **Heading (`ingestion/headings.py`)**: Phần/Phụ lục, Chương, Mục, Điều, số La Mã + tiêu đề viết hoa; với text layer
+   thêm tín hiệu cỡ chữ. Loại quốc hiệu, tiêu ngữ và khối chữ ký (KT./TM./TL., "PHÓ …").
+5. **Header/footer và số trang**: block ở 7% trên/dưới trang lặp lại trên ít nhất nửa số trang, hoặc là số trang.
+6. **OCR lỗi không làm hỏng cả tài liệu**: trang đó ghi `error`, dùng tạm text layer nếu có.
+7. **Không ghi text của người dùng ra đĩa local**; file tạm nằm trong `TemporaryDirectory` và bị xóa ngay.
 
-**Chunking theo cấu trúc**:
+**Chunking (`ingestion/chunk.py`)**:
 
-- Ranh giới chunk là ranh giới block / section; không bao giờ cắt giữa bảng hay giữa hàng.
-- Mỗi chunk mang `heading_path` (ví dụ "Quy chế chi tiêu > Chương II > Điều 5"), `page_start`, `page_end`
-  và `block_ids`, dùng để tô sáng.
-- **Parent-child**: tìm kiếm trên chunk nhỏ (khoảng 200–400 token), đưa vào LLM section cha (tối đa khoảng
-  1.500 token) để đủ ngữ cảnh.
-- Chunk kiểu legal (Chương / Điều) không còn là mặc định. Nó trở thành một *heuristic nhận heading*: dòng
-  "Điều N." được coi là heading, áp dụng chung cho mọi tài liệu.
-- Contextual prefix (tiêu đề tài liệu + heading path) được ghép vào chunk trước khi embed, không cần gọi LLM.
-  Contextual retrieval bằng LLM để giai đoạn sau, và chỉ bật nếu eval có lợi.
+- Mỗi heading mở một section; các block trong section được gói vào chunk tối đa `CHUNK_SIZE` (mặc định 400) token
+  ước lượng, không cắt giữa block. Chỉ block tự nó vượt ngưỡng mới bị cắt: đoạn văn theo câu, bảng theo hàng và
+  lặp lại dòng tiêu đề bảng.
+- Chunk đầu của section bắt đầu bằng dòng heading (văn bản hành chính hay viết "Điều 1." liền với câu nội dung).
+  Section "Mục"/"Điều" không có thân vẫn thành chunk (ví dụ điều khoản thi hành một dòng).
+- Mỗi chunk mang `heading_path`, `section`, `page_start`, `page_end` và `boxes` (trang + bbox để tô sáng).
+  `section` cho phép giai đoạn 4 mở rộng sang cả section (parent) khi đưa vào LLM.
+- Văn bản để embed = tên tài liệu + heading path + nội dung; không gọi LLM.
+- Đếm token bằng ước lượng (từ/âm tiết + dấu câu), bỏ `tiktoken` vì nó tải file encoding từ Internet ở lần đầu.
 
-**Lưu trữ và khả năng xử lý lại**: `parse` và `chunk + embed` là hai task Celery tách biệt. Đổi chiến lược chunk
-hay đổi model embedding thì chỉ cần chạy lại bước sau từ `DocumentModel`, không phải OCR lại.
+**Hai task Celery (`documents/tasks.py`)**: `documents.parse` (file gốc → `DocumentModel`) rồi `documents.index`
+(`DocumentModel` → chunk → TEI → Qdrant + bảng `document_chunks`). Đổi chiến lược chunk hay model embedding chỉ cần
+chạy lại `index`. Cả hai idempotent và dừng khi người dùng huỷ tài liệu. Tài liệu có `stage`
+(`parsing`/`indexing`), `page_count`, `ocr_page_count` (migration `0002`).
 
 ### 4.3 Retrieval
 
@@ -247,7 +254,7 @@ hay đổi model embedding thì chỉ cần chạy lại bước sau từ `Docum
 | Embedding | `BAAI/bge-m3` qua **TEI** | Đổi mặc định khỏi `AIVN` (sửa S2) |
 | Reranker | `BAAI/bge-reranker-v2-m3` qua TEI | Đã có |
 | OCR | PaddleOCR tự host (đã có) | Đo CER trên mẫu scan thật |
-| Parser | Docling (chạy local) | Đã có |
+| Parser | PyMuPDF (text layer, bảng) | Đã có |
 
 Ràng buộc kỹ thuật: khi `APP_ENV=production`, kiểm tra cấu hình lúc khởi động và **từ chối chạy** nếu bất kỳ
 provider nào trỏ ra host ngoài danh sách cho phép.
@@ -286,7 +293,7 @@ Nguyên tắc: **giữ theo danh sách cho phép**. Chỉ những file có tên 
 | `chat/intent/`, `chat/handlers/`, `chat/graph.py`, `chat/service.py` | **Xóa hẳn** | Bước 3 ở §4.4 |
 | `chat/rag/` (LangGraph, 4 "agent"), vòng regenerate, `content_replace`, `PipelineTrace` | **Xóa hẳn** | `chat/answer.py` + kiểm tra trích dẫn tất định |
 | `retrieval/` (BM25 in-memory, fusion Python, rerank LLM) | **Xóa hẳn** | `search/` dùng Qdrant hybrid + rerank TEI |
-| `pdf_progressive`, `pdf_vlm`, `pptx`, `image_ocr`, `chunking/legal.py` | **Xóa hẳn** | `documents/ingestion/` dùng Docling, PyMuPDF làm fallback |
+| `pdf_progressive`, `pdf_vlm`, `pdf_docling`, `pptx`, `image_ocr`, `chunking/legal.py` | **Xóa hẳn** | `documents/ingestion/`: PyMuPDF + PaddleOCR |
 | Provider LLM GLM, Gemini, Anthropic; embedding AIVN, Ollama | **Xóa hẳn** | Một client OpenAI-compatible cho vLLM; embedding TEI |
 | `evaluation/` (DeepEval, legal dataset, router) | **Xóa hẳn** | `evaluation/` mới, chỉ có CLI (§6) |
 | `backend/scripts/`, `docs/` cũ | **Xóa hẳn** | Viết lại khi cần |
@@ -329,7 +336,7 @@ sánh với baseline.
 |---|---|---|
 | **0. Dọn và đo** (1 tuần) | Sửa D5 (bỏ ghi OCR ra đĩa); tắt legal, drafting và Neo4j mặc định; mặc định embedding on-prem; dựng golden set v1; chạy baseline với code hiện tại | Có bảng baseline; compose mặc định không còn Neo4j và không gọi API ngoài |
 | **1. Query path đơn giản** (1 tuần) | Workflow 5 bước §4.4; xóa intent chain, quality loop và `content_replace`; cập nhật SSE ở cả hai phía | Eval không tệ hơn baseline; số lần gọi LLM ≤ 2; test SSE xanh |
-| **2. Ingestion có cấu trúc** (2–3 tuần) | `DocumentModel`, Docling làm parser chính, OCR theo trang, chunk theo cấu trúc + parent-child, tách task parse / index, lưu trang + bbox | Recall@8 và citation precision tăng so với giai đoạn 1; trích dẫn có trang ở 100% chunk |
+| **2. Ingestion có cấu trúc** (2–3 tuần) | `DocumentModel`, PyMuPDF + PaddleOCR, OCR theo trang, chunk theo cấu trúc + parent-child, tách task parse / index, lưu trang + bbox | Recall@8 và citation precision tăng so với giai đoạn 1; trích dẫn có trang ở 100% chunk |
 | **3. Hybrid trong Qdrant** (1 tuần) | Sparse vector + RRF phía server; xóa BM25 in-memory; script reindex | Eval giữ nguyên hoặc tốt hơn; RAM backend không tăng theo số tài liệu |
 | **4. Trải nghiệm trích dẫn và admin** (1–2 tuần) | PDF viewer tô sáng bbox; trang admin hiển thị OCR confidence và nút xử lý lại; kiểm tra cấu hình production | Kịch bản demo chạy hết mà không cần can thiệp tay |
 | **5. (Có điều kiện) Agentic** | Chỉ khi thỏa §4.4 "Khi nào mới thêm tính agentic" | Eval lớp multi-hop tăng mà các lớp khác không giảm |
@@ -338,10 +345,11 @@ sánh với baseline.
 
 ## 8. Rủi ro và câu hỏi mở
 
-- **GPU**: vLLM + TEI (2 model) + OCR + Docling trên cùng một máy có thể vượt VRAM. Cần chốt cấu hình phần cứng để
-  chọn kích thước LLM và chạy OCR / Docling theo batch ở worker riêng.
-- **Docling với chữ Việt scan**: chất lượng phụ thuộc engine OCR bên dưới. Phải đo CER ở giai đoạn 0 trước khi bỏ
-  các extractor khác.
+- **GPU**: vLLM + TEI (2 model) + PaddleOCR trên cùng một máy có thể vượt VRAM. Cần chốt cấu hình phần cứng để
+  chọn kích thước LLM và chạy OCR theo batch ở worker riêng.
+- **Chất lượng OCR scan tiếng Việt chưa được đo**: phần lớn tài liệu thật là bản scan, nên CER của PaddleOCR quyết
+  định chất lượng cả hệ thống. Bảng trong bản scan hiện bị đọc thành đoạn văn. Cần đo CER trên khoảng 20 trang thật
+  ngay khi có server OCR, và cân nhắc VLM tự host cho trang có bảng.
 - **Phân quyền**: hiện chỉ cách ly theo `user_id`. Tài liệu nội bộ thường được chia sẻ theo phòng ban; nếu cần thì
   thêm `org_id` / `acl` vào payload Qdrant ngay ở giai đoạn 3, vì thêm sau sẽ phải reindex.
 - **Dữ liệu cho golden set**: cần tài liệu thật, hoặc tài liệu tương tự đã ẩn danh, từ đơn vị mục tiêu.

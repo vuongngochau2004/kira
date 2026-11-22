@@ -82,14 +82,12 @@ class Settings(BaseSettings):
     tei_reranker_model: str = "BAAI/bge-reranker-v2-m3"
 
     # ----- Ingestion -----
-    chunk_size: int = 1024
-    chunk_overlap: int = 128
+    chunk_size: int = 400  # estimated tokens per chunk (see documents/ingestion/chunk.py)
     ocr_enabled: bool = True
     ocr_base_url: str = ""
     ocr_lang: str = "vi"
     ocr_timeout: int = 30
     ocr_max_retries: int = 3
-    docling_quality_fallback_score: int = 3
 
     @field_validator("debug", mode="before")
     @classmethod

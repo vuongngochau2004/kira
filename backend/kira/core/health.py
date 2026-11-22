@@ -1,8 +1,6 @@
 """Startup dependency checks with a concise Loguru report."""
 
 import asyncio
-import importlib.metadata
-import importlib.util
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -82,12 +80,6 @@ async def _check_celery_worker() -> str | bool:
     return f"{len(replies)} worker(s) replied"
 
 
-async def _check_docling() -> str | bool:
-    if importlib.util.find_spec("docling") is None:
-        return False
-    return f"version {importlib.metadata.version('docling')}"
-
-
 async def _check_ocr() -> bool | ServiceHealth:
     if not settings.ocr_enabled:
         return ServiceHealth("PaddleOCR", "SKIP", "disabled")
@@ -117,7 +109,6 @@ async def log_startup_service_health() -> list[ServiceHealth]:
         _check_service("TEI embedding", lambda: _check_tei(settings.tei_base_url)),
         _check_service("TEI reranker", lambda: _check_tei(settings.tei_rerank_base_url)),
         _check_service("PaddleOCR", _check_ocr),
-        _check_service("Docling", _check_docling),
     )
     checks = [ServiceHealth("PostgreSQL", "UP", "schema initialized"), *dependency_checks]
 

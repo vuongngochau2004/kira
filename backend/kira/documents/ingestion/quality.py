@@ -1,23 +1,96 @@
-"""Text quality analysis and diagnostics for extracted document content.
+"""Decide whether a page's text layer is usable or the page must be OCR'd.
 
-Provides heuristics for detecting low-quality, corrupt, or garbage text
-layers — especially in Vietnamese administrative documents where broken
-embedded fonts or encoding artifacts require falling back to OCR.
+Heuristics target Vietnamese administrative PDFs whose embedded fonts or legacy encodings (TCVN3, VNI)
+produce text without diacritics, placeholder glyphs or mojibake.
 """
 
 import logging
 import re
-
-from kira.documents.processing.constants import (
-    HTML_ENTITY_PATTERN,
-    MOJIBAKE_OR_PLACEHOLDER_PATTERN,
-    QUALITY_ISSUE_WEIGHTS,
-    VIETNAMESE_DIACRITICS,
-    VIETNAMESE_UNACCENTED_SIGNAL_WORDS,
-)
-from kira.documents.processing.models import TextQualityReport
+from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
+
+OCR_FALLBACK_SCORE = 3
+
+VIETNAMESE_DIACRITICS = set("áàảãạâấầẩẫậăắằẳẵặéèẻẽẹêếềểễệíìỉĩịóòỏõọôốồổỗộơớờởỡợúùủũụưứừửữựýỳỷỹỵđĐ")
+
+VIETNAMESE_UNACCENTED_SIGNAL_WORDS = {
+    "bach",
+    "ban",
+    "bo",
+    "can",
+    "cac",
+    "chinh",
+    "cho",
+    "cong",
+    "cua",
+    "dao",
+    "dai",
+    "dan",
+    "danh",
+    "dieu",
+    "dinh",
+    "doc",
+    "duc",
+    "duoc",
+    "giao",
+    "hoc",
+    "hoa",
+    "hoat",
+    "hoi",
+    "khoa",
+    "khoan",
+    "ly",
+    "nam",
+    "ngay",
+    "nghi",
+    "nguoi",
+    "phuc",
+    "quyet",
+    "quy",
+    "quan",
+    "so",
+    "tac",
+    "tao",
+    "thang",
+    "thinh",
+    "to",
+    "truong",
+    "tu",
+    "van",
+    "ve",
+    "viet",
+    "xa",
+}
+
+MOJIBAKE_OR_PLACEHOLDER_PATTERN = re.compile(r"[□ñ]|[A-Za-z][!&*][A-Za-z]")
+HTML_ENTITY_PATTERN = re.compile(r"&(?:amp|quot|lt|gt|nbsp);")
+
+QUALITY_ISSUE_WEIGHTS = {
+    "low_quality_text": 3,
+    "low_vietnamese_diacritics_ratio": 2,
+    "many_unaccented_vietnamese_terms": 2,
+    "mojibake_or_placeholder_chars": 2,
+    "html_entities_in_text": 1,
+    "many_alphanumeric_artifacts": 1,
+}
+
+
+@dataclass
+class TextQualityReport:
+    """Diagnostics for extracted text quality."""
+
+    issues: list[str]
+    score: int
+    should_fallback: bool
+    char_count: int
+    word_count: int
+    letter_count: int
+    vi_diacritic_ratio: float
+    unaccented_signal_ratio: float
+    mojibake_count: int
+    html_entity_count: int
+    alphanumeric_artifact_ratio: float
 
 
 def is_low_quality_text(text: str, lang: str = "vi") -> bool:
@@ -143,28 +216,6 @@ def analyze_vietnamese_text_quality(
     )
 
 
-def vietnamese_text_quality_issues(text: str, lang: str = "vi") -> list[str]:
-    """Return quality issue names for backward-compatible tests and callers."""
-    return analyze_vietnamese_text_quality(text, lang=lang).issues
-
-
-def should_fallback_to_ocr(quality_issues: list[str], fallback_score: int = 3) -> bool:
-    """Decide whether quality signals are strong enough to force rendered OCR."""
-    if not quality_issues:
-        return False
-
-    issue_set = set(quality_issues)
-    if "low_quality_text" in issue_set:
-        return True
-
-    score = sum(QUALITY_ISSUE_WEIGHTS.get(issue, 1) for issue in issue_set)
-    return score >= fallback_score
-
-
-# Backward-compatible private aliases
-__all__ = [
-    "analyze_vietnamese_text_quality",
-    "is_low_quality_text",
-    "should_fallback_to_ocr",
-    "vietnamese_text_quality_issues",
-]
+def needs_ocr(text: str) -> bool:
+    """True when a page's text layer is missing or too damaged to trust."""
+    return analyze_vietnamese_text_quality(text, fallback_score=OCR_FALLBACK_SCORE).should_fallback

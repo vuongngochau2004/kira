@@ -12,9 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.auth.security import hash_password, verify_password
 from kira.auth.service import IdentityService
+from kira.config import settings
 from kira.documents.cancel import CancelDocument
 from kira.documents.delete import DeleteDocument
-from kira.documents.process import ProcessDocument
+from kira.documents.ingest import IndexDocument, ParseDocument
 from kira.documents.repository import DocumentRepository
 from kira.documents.upload import UploadDocument
 from kira.providers.embedding import TEIEmbedding
@@ -74,13 +75,18 @@ def upload_document_service(db: AsyncSession) -> UploadDocument:
     return UploadDocument(repository=document_repository(db), storage=get_storage())
 
 
-def process_document_service(db: AsyncSession) -> ProcessDocument:
-    return ProcessDocument(
+def parse_document_service(db: AsyncSession) -> ParseDocument:
+    return ParseDocument(repository=document_repository(db), storage=get_storage(), ocr=get_ocr())
+
+
+def index_document_service(db: AsyncSession) -> IndexDocument:
+    return IndexDocument(
         repository=document_repository(db),
         storage=get_storage(),
         embedding=get_embedding(),
         vector_store=get_vector_store(),
-        ocr=get_ocr(),
+        max_tokens=settings.chunk_size,
+        embedding_model=settings.tei_embedding_model,
     )
 
 

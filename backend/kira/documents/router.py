@@ -33,7 +33,7 @@ from kira.deps import (
     get_storage,
     upload_document_service,
 )
-from kira.documents.processing.constants import SUPPORTED_TYPES
+from kira.documents.ingestion.parse import SUPPORTED_TYPES
 from kira.documents.queries import (
     DownloadDocument,
     GetDocument,
@@ -72,15 +72,11 @@ async def _read_bounded_upload(file: UploadFile) -> bytes:
     return b"".join(chunks)
 
 
-def _enqueue_document_processing(
-    document_id: uuid.UUID,
-    user_id: uuid.UUID,
-    storage_path: str,
-) -> str:
-    """Enqueue document processing without importing Celery at app startup."""
-    from kira.documents.tasks import process_document_task
+def _enqueue_document_processing(document_id: uuid.UUID, user_id: uuid.UUID) -> str:
+    """Queue ingestion (parse, then index) without importing Celery at app startup."""
+    from kira.documents.tasks import parse_document_task
 
-    task = process_document_task.delay(str(document_id), str(user_id), storage_path)
+    task = parse_document_task.delay(str(document_id), str(user_id))
     return str(task.id)
 
 
@@ -125,11 +121,7 @@ async def upload_document(
             )
 
         try:
-            task_id = _enqueue_document_processing(
-                upload_result.document_id,
-                current_user.id,
-                upload_result.storage_path or "",
-            )
+            task_id = _enqueue_document_processing(upload_result.document_id, current_user.id)
             await document_repository(db).update_document_processing_task(
                 document_id=upload_result.document_id,
                 task_id=task_id,
@@ -184,11 +176,7 @@ async def upload_document(
             )
 
         try:
-            task_id = _enqueue_document_processing(
-                upload_result.document_id,
-                current_user.id,
-                upload_result.storage_path or "",
-            )
+            task_id = _enqueue_document_processing(upload_result.document_id, current_user.id)
             await document_repository(db).update_document_processing_task(
                 document_id=upload_result.document_id,
                 task_id=task_id,
@@ -254,7 +242,11 @@ def _serialize_document(doc: Any) -> dict:
         "file_type": doc.file_type,
         "file_size": doc.file_size,
         "status": doc.status,
+        "stage": getattr(doc, "stage", None),
         "chunk_count": doc.chunk_count,
+        "page_count": getattr(doc, "page_count", None),
+        "ocr_page_count": getattr(doc, "ocr_page_count", None),
+        "error_message": getattr(doc, "error_message", None),
         "created_at": doc.created_at.isoformat(),
         "updated_at": doc.updated_at.isoformat(),
         "processing_task_id": getattr(doc, "processing_task_id", None),
@@ -282,18 +274,7 @@ async def get_document_info(
             detail=ERR_DOC_NOT_FOUND,
         )
 
-    return {
-        "id": str(doc.id),
-        "filename": doc.filename,
-        "file_type": doc.file_type,
-        "file_size": doc.file_size,
-        "status": doc.status,
-        "chunk_count": doc.chunk_count,
-        "error_message": doc.error_message,
-        "created_at": doc.created_at.isoformat(),
-        "updated_at": doc.updated_at.isoformat(),
-        "processing_task_id": getattr(doc, "processing_task_id", None),
-    }
+    return _serialize_document(doc)
 
 
 @router.post("/{document_id}/cancel")
@@ -377,7 +358,7 @@ async def trigger_processing(
         return {"message": "Document already processed"}
 
     try:
-        task_id = _enqueue_document_processing(doc.id, current_user.id, doc.storage_path)
+        task_id = _enqueue_document_processing(doc.id, current_user.id)
         await document_repository(db).update_document_processing_task(
             document_id=doc.id,
             task_id=task_id,
@@ -449,6 +430,9 @@ async def get_document_chunks_endpoint(
             "id": str(chunk.id),
             "chunk_index": chunk.chunk_index,
             "content": chunk.content,
+            "section": chunk.section,
+            "page_start": chunk.page_start,
+            "page_end": chunk.page_end,
             "metadata": chunk.meta_data,
         }
         for chunk in result.chunks

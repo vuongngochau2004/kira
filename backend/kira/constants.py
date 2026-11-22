@@ -74,10 +74,8 @@ MIN_RETRIEVAL_DOCS = 1  # Minimum documents needed for sufficient context
 
 ERR_DOC_NOT_FOUND = "Document not found"
 ERR_CONVERSATION_NOT_FOUND = "Conversation not found"
-ERR_PROCESSING_FAILED = "Processing failed"
-ERR_NO_CONTENT = "No text content after cleaning"
+ERR_NO_CONTENT = "No readable text found in the document"
 ERR_NO_CHUNKS = "No chunks created"
-ERR_EXTRACTION_FAILED = "Extraction failed"
 
 __all__ = [
     # Enums
@@ -100,8 +98,6 @@ __all__ = [
     # Error Messages
     "ERR_DOC_NOT_FOUND",
     "ERR_CONVERSATION_NOT_FOUND",
-    "ERR_PROCESSING_FAILED",
     "ERR_NO_CONTENT",
     "ERR_NO_CHUNKS",
-    "ERR_EXTRACTION_FAILED",
 ]

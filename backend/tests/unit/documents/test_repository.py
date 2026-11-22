@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from kira.documents.repository import (
+    replace_chunks,
     update_document_status,
 )
 
@@ -39,3 +40,42 @@ async def test_failed_status_without_message_keeps_existing_error() -> None:
     params = await _update_params(status="failed")
 
     assert "error_message" not in params
+
+
+@pytest.mark.asyncio
+async def test_processing_status_records_the_stage() -> None:
+    params = await _update_params(status="processing", stage="indexing")
+
+    assert params["stage"] == "indexing"
+
+
+@pytest.mark.asyncio
+async def test_replace_chunks_persists_chunk_metadata_and_pages() -> None:
+    """Regression: chunk metadata used to be passed as `metadata=` and was never stored."""
+    session = AsyncMock()
+    session.add_all = MagicMock()
+    document_id = uuid.uuid4()
+
+    await replace_chunks(
+        document_id,
+        [
+            {
+                "index": 0,
+                "content": "Nội dung",
+                "section": 2,
+                "page_start": 3,
+                "page_end": 4,
+                "token_count": 5,
+                "metadata": {"heading_path": ["Điều 1"]},
+                "qdrant_point_id": "point-0",
+            }
+        ],
+        db=session,
+    )
+
+    [row] = list(session.add_all.call_args.args[0])
+    assert row.meta_data == {"heading_path": ["Điều 1"]}
+    assert (row.section, row.page_start, row.page_end) == (2, 3, 4)
+    assert row.qdrant_point_id == "point-0"
+    assert session.execute.await_count == 1  # the delete of previous rows
+    session.commit.assert_awaited_once()

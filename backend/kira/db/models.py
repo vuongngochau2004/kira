@@ -89,6 +89,10 @@ class Document(Base):
         default=0,
         server_default=text("0"),
     )
+    stage: Mapped[str | None] = mapped_column(String(20), nullable=True)  # parsing | indexing
+    page_count: Mapped[int | None] = mapped_column(nullable=True)
+    ocr_page_count: Mapped[int | None] = mapped_column(nullable=True)
+    parser_version: Mapped[int | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         default=datetime.utcnow,
         server_default=text("NOW()"),
@@ -140,7 +144,10 @@ class DocumentChunk(Base):
     )
     chunk_index: Mapped[int] = mapped_column(nullable=False)  # Position in document
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    token_count: Mapped[int] = mapped_column(  # For ContextBuilder budgeting
+    section: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    page_start: Mapped[int | None] = mapped_column(nullable=True)
+    page_end: Mapped[int | None] = mapped_column(nullable=True)
+    token_count: Mapped[int] = mapped_column(
         default=0,
         server_default=text("0"),
     )
@@ -170,6 +177,7 @@ class DocumentChunk(Base):
     __table_args__ = (
         Index("idx_chunk_document", "document_id"),
         Index("idx_chunk_document_order", "document_id", "chunk_index"),
+        Index("idx_chunk_document_section", "document_id", "section"),
     )
 
     def __repr__(self) -> str:

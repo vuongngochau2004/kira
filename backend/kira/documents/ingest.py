@@ -1,0 +1,202 @@
+"""Two-stage ingestion of an uploaded document.
+
+1. ``ParseDocument``: original file -> ``DocumentModel`` (layout + OCR), stored as JSON next to the file.
+2. ``IndexDocument``: ``DocumentModel`` -> chunks -> embeddings -> Qdrant + chunk rows.
+
+Stage 2 reads only the stored model, so chunking or embeddings can be redone without OCR. Both stages
+are idempotent and stop when the user cancelled the document.
+"""
+
+import logging
+import tempfile
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import UUID
+
+from kira.constants import ERR_NO_CHUNKS, ERR_NO_CONTENT, DocumentStatus
+from kira.documents.ingestion.chunk import Chunk, chunk_document
+from kira.documents.ingestion.model import DocumentModel
+from kira.documents.ingestion.parse import parse_file
+from kira.documents.repository import DocumentRepository
+from kira.providers.embedding import TEIEmbedding
+from kira.providers.ocr import PaddleOCR
+from kira.providers.storage import MinioStorage
+from kira.providers.vector_store import QdrantVectorStore, VectorDocument
+
+logger = logging.getLogger(__name__)
+
+MODEL_SUFFIX = ".model.json"
+
+
+def model_key(storage_path: str) -> str:
+    """Object key of the stored ``DocumentModel`` for an uploaded file."""
+    return f"{storage_path}{MODEL_SUFFIX}"
+
+
+@dataclass(frozen=True)
+class StageResult:
+    success: bool
+    error: str | None = None
+    cancelled: bool = False
+    chunk_count: int | None = None
+
+
+_CANCELLED = StageResult(success=False, error="Document processing cancelled", cancelled=True)
+
+
+async def _active_document(repository: DocumentRepository, document_id: UUID, user_id: UUID):
+    document = await repository.get_document(document_id=document_id, user_id=user_id)
+    if document is None or document.status == DocumentStatus.CANCELLED.value:
+        return None
+    return document
+
+
+async def _fail(repository: DocumentRepository, document_id: UUID, error: str) -> StageResult:
+    await repository.update_document_status(
+        document_id=document_id, status=DocumentStatus.FAILED.value, error_message=error[:1000]
+    )
+    return StageResult(success=False, error=error)
+
+
+class ParseDocument:
+    """Stage 1: read the original file into a stored ``DocumentModel``."""
+
+    def __init__(self, repository: DocumentRepository, storage: MinioStorage, ocr: PaddleOCR):
+        self.repository = repository
+        self.storage = storage
+        self.ocr = ocr
+
+    async def execute(self, document_id: UUID, user_id: UUID) -> StageResult:
+        document = await _active_document(self.repository, document_id, user_id)
+        if document is None:
+            return _CANCELLED
+        await self.repository.update_document_status(
+            document_id=document_id, status=DocumentStatus.PROCESSING.value, stage="parsing"
+        )
+        try:
+            model = await self._parse(document.storage_path, document.file_type)
+        except Exception as exc:
+            logger.exception("Parsing failed for document %s", document_id)
+            return await _fail(self.repository, document_id, f"Parsing failed: {exc}")
+        if not model.has_text:
+            return await _fail(self.repository, document_id, ERR_NO_CONTENT)
+
+        await self.storage.upload(
+            model_key(document.storage_path), model.to_json(), content_type="application/json"
+        )
+        await self.repository.record_parse_result(
+            document_id, model.page_count, model.ocr_page_count, model.version
+        )
+        logger.info(
+            "Parsed document %s: pages=%d ocr_pages=%d blocks=%d",
+            document_id,
+            model.page_count,
+            model.ocr_page_count,
+            len(model.blocks),
+        )
+        return StageResult(success=True)
+
+    async def _parse(self, storage_path: str, file_type: str) -> DocumentModel:
+        data = await self.storage.download(storage_path)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / f"source.{file_type}"
+            path.write_bytes(data)
+            return await parse_file(str(path), file_type.lower(), self.ocr)
+
+
+class IndexDocument:
+    """Stage 2: chunk the stored model, embed the chunks and write vectors and rows."""
+
+    def __init__(
+        self,
+        repository: DocumentRepository,
+        storage: MinioStorage,
+        embedding: TEIEmbedding,
+        vector_store: QdrantVectorStore,
+        max_tokens: int,
+        embedding_model: str,
+    ):
+        self.repository = repository
+        self.storage = storage
+        self.embedding = embedding
+        self.vector_store = vector_store
+        self.max_tokens = max_tokens
+        self.embedding_model = embedding_model
+
+    async def execute(self, document_id: UUID, user_id: UUID) -> StageResult:
+        document = await _active_document(self.repository, document_id, user_id)
+        if document is None:
+            return _CANCELLED
+        await self.repository.update_document_status(
+            document_id=document_id, status=DocumentStatus.PROCESSING.value, stage="indexing"
+        )
+        try:
+            model = DocumentModel.from_json(
+                await self.storage.download(model_key(document.storage_path))
+            )
+            chunks = chunk_document(model, title=document.filename, max_tokens=self.max_tokens)
+            if not chunks:
+                return await _fail(self.repository, document_id, ERR_NO_CHUNKS)
+            rows = await self._write_vectors(document_id, user_id, chunks)
+        except Exception as exc:
+            logger.exception("Indexing failed for document %s", document_id)
+            await self._drop_vectors(document_id)
+            return await _fail(self.repository, document_id, f"Indexing failed: {exc}")
+
+        if await _active_document(self.repository, document_id, user_id) is None:
+            await self._drop_vectors(document_id)
+            return _CANCELLED
+        await self.repository.replace_chunks(document_id, rows)
+        await self.repository.update_document_status(
+            document_id=document_id, status=DocumentStatus.COMPLETED.value, chunk_count=len(rows)
+        )
+        logger.info("Indexed document %s: chunks=%d", document_id, len(rows))
+        return StageResult(success=True, chunk_count=len(rows))
+
+    async def _write_vectors(
+        self, document_id: UUID, user_id: UUID, chunks: list[Chunk]
+    ) -> list[dict]:
+        vectors = await self.embedding.embed_batch([chunk.embedding_text for chunk in chunks])
+        rows, points = [], []
+        for chunk, vector in zip(chunks, vectors, strict=True):
+            point_id = str(uuid.uuid5(document_id, f"chunk-{chunk.index}"))
+            metadata = {"heading_path": chunk.heading_path, "boxes": chunk.boxes}
+            rows.append(
+                {
+                    "index": chunk.index,
+                    "content": chunk.text,
+                    "section": chunk.section,
+                    "page_start": chunk.page_start,
+                    "page_end": chunk.page_end,
+                    "token_count": chunk.token_count,
+                    "metadata": metadata,
+                    "embedding_model": self.embedding_model,
+                    "qdrant_point_id": point_id,
+                }
+            )
+            points.append(
+                VectorDocument(
+                    id=point_id,
+                    text=chunk.text,
+                    embedding=vector,
+                    metadata={
+                        "document_id": str(document_id),
+                        "user_id": str(user_id),
+                        "chunk_index": chunk.index,
+                        "section": chunk.section,
+                        "page_start": chunk.page_start,
+                        "page_end": chunk.page_end,
+                        "heading_path": chunk.heading_path,
+                    },
+                )
+            )
+        await self.vector_store.delete_document(document_id)
+        await self.vector_store.upsert(points)
+        return rows
+
+    async def _drop_vectors(self, document_id: UUID) -> None:
+        try:
+            await self.vector_store.delete_document(document_id)
+        except Exception:
+            logger.warning("Failed to remove vectors of document %s", document_id, exc_info=True)

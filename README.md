@@ -4,7 +4,7 @@ On-prem document Q&A for Vietnamese internal documents. Users upload scanned or 
 KIRA ingests them, and answers questions with citations that point to the exact page. Every model runs on the
 organization's own servers; no document text leaves the deployment.
 
-> **Status: rebuild in progress** on branch `rebuild/v2`. Upload and ingestion work; the answer workflow
+> **Status: rebuild in progress** on branch `rebuild/v2`. Upload and structured ingestion (phase 2) work; the answer workflow
 > (`POST /api/v1/chat/stream`) returns 501 until phase 4. The design and the phase plan are in
 > [docs/kira-repositioning.md](docs/kira-repositioning.md). The previous system is tagged `pre-rebuild`.
 
@@ -15,7 +15,7 @@ organization's own servers; no document text leaves the deployment.
 | Backend | FastAPI, Python 3.12, SQLAlchemy asyncio, Alembic, Celery + Redis |
 | Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS |
 | Storage | PostgreSQL 16, Qdrant, MinIO |
-| Models (self-hosted) | TEI: `BAAI/bge-m3` embeddings, `BAAI/bge-reranker-v2-m3` reranker; PaddleOCR; Docling |
+| Models (self-hosted) | TEI: `BAAI/bge-m3` embeddings, `BAAI/bge-reranker-v2-m3` reranker; PaddleOCR |
 
 ## Quickstart
 
@@ -31,8 +31,8 @@ make dev-worker               # Celery worker for document ingestion
 make dev-frontend             # web app on http://localhost:3001
 ```
 
-Docling (layout-aware PDF parsing) is an optional extra: `cd backend && uv sync --extra dev --extra docling`.
-Without it, PDFs go through PyMuPDF with OCR for scanned pages.
+PDFs are read with PyMuPDF; scanned pages (and pages whose text layer is damaged) go through PaddleOCR, so most
+real administrative documents need the OCR server.
 
 ## Development
 

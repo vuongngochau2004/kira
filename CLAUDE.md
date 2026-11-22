@@ -23,8 +23,9 @@ Every model runs self-hosted; KIRA calls no external API. Positioning and target
 - Frontend: Next.js 16, React 19, TypeScript, Tailwind CSS (`frontend/`)
 - Storage: PostgreSQL 16, Qdrant, MinIO
 - Jobs: Celery + Redis
-- Models (self-hosted): TEI embeddings (bge-m3) and reranker (bge-reranker-v2-m3), PaddleOCR, Docling;
+- Models (self-hosted): TEI embeddings (bge-m3) and reranker (bge-reranker-v2-m3), PaddleOCR;
   an OpenAI-compatible LLM server (vLLM) arrives with the answer workflow
+- PDF parsing: PyMuPDF for text-layer pages, PaddleOCR for scanned/damaged pages (no Docling, no torch)
 
 ## Repository Layout
 
@@ -52,7 +53,8 @@ kira/
   db/              session.py, models.py (all ORM), queries.py, migrate.py, migrations/ (Alembic)
   providers/       embedding.py (TEI), ocr.py (PaddleOCR), storage.py (MinIO), vector_store.py (Qdrant)
   auth/            login/register/JWT cookie/rate limit
-  documents/       upload/list/delete/cancel + processing/ (extract, clean, chunk, embed pipeline) + tasks.py
+  documents/       upload/list/delete/cancel, ingest.py (ParseDocument, IndexDocument), tasks.py
+    ingestion/     model.py (DocumentModel), pdf.py, office.py, layout.py, headings.py, quality.py, chunk.py
   chat/            router (conversation CRUD + stream), messages.py (persistence), repository, history
 ```
 
@@ -92,8 +94,8 @@ Also:
 
 | Change | Files |
 |---|---|
-| Extraction / chunking | `backend/kira/documents/processing/` |
-| Supported upload types | `backend/kira/documents/processing/constants.py` (`SUPPORTED_TYPES`) |
+| Parsing / chunking | `backend/kira/documents/ingestion/` |
+| Supported upload types | `backend/kira/documents/ingestion/parse.py` (`SUPPORTED_TYPES`) |
 | New DB column | `backend/kira/db/models.py` + `make db-revision MSG="..."` |
 | Settings | `backend/kira/config.py` (every field must be read by code) + `.env.example` |
 | Wiring of anything | `backend/kira/deps.py` |
@@ -105,18 +107,21 @@ Also:
 
 1. `init_db()` runs Alembic migrations (`kira/db/migrate.py`).
 2. Logs a dependency health table (PostgreSQL, Qdrant, MinIO, Redis, Celery, TEI embedding, TEI reranker,
-   PaddleOCR, Docling). A DOWN service does not stop startup; it fails when used.
+   PaddleOCR). A DOWN service does not stop startup; it fails when used.
 
 ### Document upload
 
 ```text
 POST /api/v1/documents/upload -> documents/router.py (rejects types outside SUPPORTED_TYPES) -> documents/upload.py
   -> MinIO (providers/storage.py) + documents row (documents/repository.py)
-  -> Celery documents.process (documents/tasks.py) -> documents/process.py
-  -> processing/pipeline.py: extract (Docling, PyMuPDF+OCR fallback) -> clean -> chunk -> embed (TEI) -> Qdrant
+  -> Celery documents.parse: file -> ingestion.parse_file -> DocumentModel JSON in MinIO (<file>.model.json)
+       PDF pages: PyMuPDF text layer, or OCR when the page is a scan / its text layer is damaged
+  -> Celery documents.index: DocumentModel -> ingestion.chunk (sections, heading path, pages, boxes)
+       -> TEI embeddings -> Qdrant + document_chunks rows -> status completed
 ```
 
-Requires Redis and a running worker: `make dev-worker`. User document text is never written to local disk.
+Requires Redis and a running worker: `make dev-worker`. `documents.index` can be re-run from the stored model
+without parsing or OCR again. User document text is never written to local disk.
 
 ## Configuration Notes
 
