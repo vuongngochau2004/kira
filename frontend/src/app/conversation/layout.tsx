@@ -1,12 +1,12 @@
 'use client'
 
-import { useState } from "react"
-import { CollapsibleSidebar } from "@/components/sidebar/CollapsibleSidebar"
-import { MobileNav } from "@/components/mobile/MobileNav"
-import { SourcePanel } from "@/components/sources/SourcePanel"
-import { PanelResizer } from "@/components/sources/components/PanelResizer"
-import { useSourcesStore } from "@/lib/stores/sources-store"
-import { PanelRightClose, PanelRightOpen } from "lucide-react"
+import { useEffect, useState } from "react"
+import { CollapsibleSidebar } from "@/components/layout/CollapsibleSidebar"
+import { MobileNav } from "@/components/layout/MobileNav"
+import { SourcePanel } from "@/features/chat/sources/SourcePanel"
+import { PanelResizer } from "@/features/chat/sources/PanelResizer"
+import { useSourcesStore } from "@/features/chat/stores/sources-store"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 
 const DEFAULT_SOURCE_PANEL_WIDTH = 420
 const MIN_SOURCE_PANEL_WIDTH = 340
@@ -17,31 +17,24 @@ export default function ConversationLayout({
 }: {
   children: React.ReactNode
 }) {
-  const { isOpen: sourcePanelOpen, toggleOpen } = useSourcesStore()
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const sourcePanelOpen = useSourcesStore((state) => state.isOpen)
   const [sourcePanelWidth, setSourcePanelWidth] = useState(DEFAULT_SOURCE_PANEL_WIDTH)
   const [isResizingSourcePanel, setIsResizingSourcePanel] = useState(false)
+  const [isDesktop, setIsDesktop] = useState(false)
+  const setSourcesOpen = useSourcesStore((state) => state.setIsOpen)
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1024px)")
+    const update = () => setIsDesktop(media.matches)
+    update()
+    media.addEventListener("change", update)
+    return () => media.removeEventListener("change", update)
+  }, [])
 
   return (
     <div className="flex h-screen overflow-hidden">
       {/* Collapsible Sidebar - hidden on mobile initially */}
       <CollapsibleSidebar />
-
-      {/* Mobile Menu Overlay */}
-      {mobileMenuOpen && (
-        <>
-          <div
-            className="fixed inset-0 bg-black/50 z-40 md:hidden"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <div className="fixed inset-y-0 left-0 w-[280px] bg-background border-r z-50 md:hidden flex flex-col">
-            <div className="p-4 border-b flex items-center justify-between">
-              <h2 className="font-semibold">Menu</h2>
-              <button onClick={() => setMobileMenuOpen(false)}>✕</button>
-            </div>
-          </div>
-        </>
-      )}
 
       {/* Main content */}
       <main className="flex-1 overflow-hidden min-w-0 min-h-0 flex flex-col">
@@ -49,32 +42,13 @@ export default function ConversationLayout({
           {children}
         </div>
         {/* Mobile Navigation */}
-        <MobileNav onMenuClick={() => setMobileMenuOpen(true)} />
+        <MobileNav />
       </main>
 
-      {/* Source Panel - Desktop only */}
-      <div
-        className="hidden lg:block shrink-0 relative h-full"
-        style={{
-          width: sourcePanelOpen ? sourcePanelWidth : 0,
-          transition: isResizingSourcePanel ? "none" : "width 300ms ease-in-out",
-        }}
+      {isDesktop ? <div
+        className="shrink-0 relative h-full"
+        style={{ width: sourcePanelOpen ? sourcePanelWidth : 0, transition: isResizingSourcePanel ? "none" : "width 300ms ease-in-out" }}
       >
-        <button
-          type="button"
-          onClick={toggleOpen}
-          aria-label={sourcePanelOpen ? "Đóng panel nguồn" : "Mở panel nguồn"}
-          aria-expanded={sourcePanelOpen}
-          title={sourcePanelOpen ? "Đóng panel nguồn" : "Mở panel nguồn"}
-          className="absolute -left-10 top-3 z-30 flex h-8 w-8 items-center justify-center rounded-lg border bg-background text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground"
-        >
-          {sourcePanelOpen ? (
-            <PanelRightClose className="h-4 w-4" />
-          ) : (
-            <PanelRightOpen className="h-4 w-4" />
-          )}
-        </button>
-
         {sourcePanelOpen && (
           <PanelResizer
             direction="horizontal"
@@ -88,11 +62,22 @@ export default function ConversationLayout({
             className="-left-1"
           />
         )}
-        <SourcePanel
-          isOpen={sourcePanelOpen}
-          onToggle={toggleOpen}
-        />
-      </div>
+        <SourcePanel isOpen={sourcePanelOpen} />
+      </div> : (
+        <Dialog open={sourcePanelOpen} onOpenChange={setSourcesOpen}>
+          <DialogContent
+            className="right-0 left-auto top-0 h-dvh w-[min(420px,100vw)] max-w-none translate-x-0 translate-y-0 rounded-none p-0"
+            showCloseButton={false}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              document.getElementById("conversation-sources-trigger")?.focus()
+            }}
+          >
+            <DialogTitle className="sr-only">Nguồn trích dẫn</DialogTitle>
+            <SourcePanel isOpen />
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }

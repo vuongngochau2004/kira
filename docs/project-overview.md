@@ -37,7 +37,7 @@ The repository is organized as a hexagonal modular monolith on the backend and a
 ## Backend Architecture
 
 ```text
-src/
+backend/kira/
 ├── server/                   # FastAPI app setup, middleware, server-owned API routes
 ├── modules/                  # Application modules
 │   ├── chat/                 # Chat orchestration, streaming, persistence
@@ -75,36 +75,53 @@ Development servers:
 
 ## Main Request Flows
 
-### Chat
+### Chat Flow
 
-```text
-Frontend message
-  -> POST /api/v1/chat/stream
-  -> JWT authentication
-  -> conversation load/create
-  -> query classification
-  -> conversational/RAG/drafting handler selection
-  -> retrieval and generation when needed
-  -> SSE response events
-  -> message persistence
+```mermaid
+---
+config:
+  theme: default
+---
+flowchart LR
+    Msg["1. User Message (Web UI)"] --> StreamAPI["2. POST /api/v1/chat/stream"]
+    StreamAPI --> Auth["3. JWT Auth Verification"]
+    Auth --> Conv["4. Load / Create Conversation"]
+    Conv --> Classify{"5. Query Classification"}
+    
+    Classify -->|Conversational| DirectLLM["6a. Direct LLM Stream"]
+    Classify -->|RAG / Legal| HybridSearch["6b. Hybrid Search (Dense + BM25)"]
+    
+    HybridSearch --> Rerank["7. TEI Cross-Encoder Rerank"]
+    Rerank --> LangGraph["8. LangGraph Synthesis"]
+    LangGraph --> SSE["9. Stream SSE Events (Tokens + Citations)"]
+    DirectLLM --> SSE
+    
+    SSE --> Persist[("10. Persist Messages in PostgreSQL")]
 ```
 
-### Document Upload
+### Document Upload Flow
 
-```text
-File upload
-  -> POST /api/v1/documents/upload
-  -> MinIO original-file storage
-  -> PostgreSQL document row
-  -> Celery task enqueue
-  -> extraction, cleaning, chunking, embedding
-  -> Qdrant upsert and search index update
-  -> document status update
+```mermaid
+---
+config:
+  theme: default
+---
+flowchart LR
+    Upload["1. File Upload (PDF/DOCX)"] --> DocAPI["2. POST /api/v1/documents/upload"]
+    DocAPI --> MinIO[("3. Store in MinIO S3")]
+    MinIO --> PGRecord[("4. Insert 'pending' in PostgreSQL")]
+    PGRecord --> Enqueue["5. Enqueue Celery Task (Redis)"]
+    
+    Enqueue --> Worker["6. Celery Worker (Docling/PyMuPDF)"]
+    Worker --> ChunkClean["7. Cleaning & Legal Chunking"]
+    ChunkClean --> Embed["8. TEI BGE-M3 (1024-dim)"]
+    Embed --> Index[("9. Upsert Qdrant & Update BM25")]
+    Index --> Complete[("10. Update 'completed' in PostgreSQL")]
 ```
 
 ## Important Configuration
 
-Runtime settings are defined in `src/config/config.py`; static defaults are defined in `src/config/settings.yaml`.
+Runtime settings are defined in `backend/kira/config.py`; static defaults are defined in `backend/kira/settings.yaml`.
 
 High-impact values:
 
@@ -123,9 +140,9 @@ The embedding dimension and Qdrant vector dimension must match. The default is `
 
 - `README.md`: product-facing overview, setup, API summary, image guidance
 - `CLAUDE.md`: AI/developer operating guide
-- `docs/system-architecture.md`: architecture diagrams and module breakdown
+- `docs/architecture-and-flows.md`: architecture diagrams and request flows
 - `docs/deployment-guide.md`: local and production deployment notes
 - `docs/high-accuracy-document-processing-pipeline.md`: document extraction pipeline details
 - `docs/docling-document-processing.md`: Docling-specific document processing notes
-- `docs/code-standards.md`: coding conventions and structure guidance
+- `CLAUDE.md`: coding conventions, structure rules and commands
 - `docs/project-roadmap.md`: roadmap and priorities
