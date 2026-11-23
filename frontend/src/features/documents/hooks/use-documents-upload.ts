@@ -4,7 +4,7 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import { documentsAPI, Document } from '@/features/documents/api'
 import { useAuthStore } from '@/features/auth/store'
 
-interface ActiveUpload {
+export interface ActiveUpload {
   filename: string
   file_size: number
   file_type: string

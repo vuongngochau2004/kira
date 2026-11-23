@@ -488,8 +488,11 @@ chạy thật trên máy GPU.
   - Ngoài ra còn sửa: id sai định dạng gây 500, tên file tiếng Việt làm hỏng header tải file.
 - Không sửa: review chỉ ra baseline migration bị sửa tại chỗ. Đây là quyết định đã chốt (reset DB dev, Q1);
   DB nào migrate trước nhánh này phải reset.
-- Còn nợ: `app/uploads/page.tsx` (877 dòng), `ChatView.tsx` (717), `use-chat.ts` (635) vượt 400 dòng; nên tách khi
-  có thể kiểm tra giao diện trên trình duyệt.
+- Sau giai đoạn 7, các file frontend lớn đã được tách: `uploads/page.tsx` 877 → 197 dòng, `ChatView.tsx`
+  717 → khoảng 210, `use-chat.ts` 635 → 285, `SidebarExpanded.tsx` 404 → 265. Không còn file nào vượt 300 dòng.
+  Lỗi có sẵn phát hiện khi tách: trang upload cho chọn DOC/PPT/ảnh và file tới 50 MB, trong khi backend chỉ nhận
+  PDF/DOCX/TXT/MD tối đa 20 MiB; nút "Thử lại" không bao giờ hiện; lỗi tạo hội thoại bị xóa ngay sau khi hiện. Giao
+  diện vẫn chưa được mở trên trình duyệt (máy báo thiếu tài nguyên), chỉ được kiểm tra bằng test.
 
 - **Dữ liệu dev**: user `tester@example.org`, 3 tài liệu trên, đã index theo layout hybrid; hạ tầng (Postgres,
   Qdrant 1.19, MinIO, Redis) đang chạy, backend và worker đã tắt.

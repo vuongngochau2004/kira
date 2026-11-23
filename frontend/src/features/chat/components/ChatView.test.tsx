@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ChatView, type Message } from '@/features/chat/components/ChatView'
+import { ChatView } from '@/features/chat/components/ChatView'
+import type { Message } from '@/features/chat/types'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
 
 vi.mock('@/components/common/KiraLogo', () => ({ KIRAWelcome: () => <div>Welcome</div> }))

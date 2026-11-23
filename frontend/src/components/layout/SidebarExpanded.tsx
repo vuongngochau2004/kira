@@ -9,34 +9,24 @@ import {
   Search,
   Upload,
   MessageSquarePlus,
-  FileText,
-  File,
   Trash2,
   Loader2,
   Eye,
   Download,
-  FileImage,
-  Presentation,
   ChevronDown,
   ChevronRight,
-  type LucideIcon,
 } from 'lucide-react'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { useDocumentsUpload } from '@/features/documents/hooks/use-documents-upload'
+import { useConfirm } from '@/features/documents/hooks/use-confirm'
+import { useDocumentOpener } from '@/features/documents/hooks/use-document-opener'
+import { DeleteDocumentDialog } from '@/features/documents/components/DeleteDocumentDialog'
 import { DocumentPreviewDialog } from '@/features/documents/components/DocumentPreviewDialog'
+import { FileTypeIcon } from '@/features/documents/components/FileTypeIcon'
+import { opensAsDownload } from '@/features/documents/file-types'
 import { KiraLogoIcon } from '@/components/common/KiraLogo'
 import { ThemeToggleDropdown } from '@/components/common/ThemeToggle'
-import { documentsAPI, type Document } from '@/features/documents/api'
+import type { Document } from '@/features/documents/api'
 import { cn } from '@/lib/utils'
 
 export type SidebarPage = 'conversation' | 'conversations' | 'uploads'
@@ -47,60 +37,6 @@ interface SidebarExpandedProps {
   onToggle: () => void
   onCreateConversation?: () => void
   customContent?: React.ReactNode
-}
-
-// Beautiful, modern iOS-style colored icon configuration in sidebar
-const FILE_TYPES: Record<string, { icon: LucideIcon; color: string; bgColor: string }> = {
-  pdf: { 
-    icon: FileText, 
-    color: 'text-rose-500 dark:text-rose-400', 
-    bgColor: 'bg-rose-500/10 border-rose-500/20 dark:bg-rose-500/5 dark:border-rose-500/10' 
-  },
-  docx: { 
-    icon: FileText, 
-    color: 'text-blue-500 dark:text-blue-400', 
-    bgColor: 'bg-blue-500/10 border-blue-500/20 dark:bg-blue-500/5 dark:border-blue-500/10' 
-  },
-  doc: { 
-    icon: FileText, 
-    color: 'text-blue-500 dark:text-blue-400', 
-    bgColor: 'bg-blue-500/10 border-blue-500/20 dark:bg-blue-500/5 dark:border-blue-500/10' 
-  },
-  txt: { 
-    icon: FileText, 
-    color: 'text-zinc-500 dark:text-zinc-400', 
-    bgColor: 'bg-zinc-500/10 border-zinc-500/20 dark:bg-zinc-500/5 dark:border-zinc-500/10' 
-  },
-  pptx: { 
-    icon: Presentation, 
-    color: 'text-amber-500 dark:text-amber-400', 
-    bgColor: 'bg-amber-500/10 border-amber-500/20 dark:bg-amber-500/5 dark:border-amber-500/10' 
-  },
-  ppt: { 
-    icon: Presentation, 
-    color: 'text-amber-500 dark:text-amber-400', 
-    bgColor: 'bg-amber-500/10 border-amber-500/20 dark:bg-amber-500/5 dark:border-amber-500/10' 
-  },
-  png: { 
-    icon: FileImage, 
-    color: 'text-emerald-500 dark:text-emerald-400', 
-    bgColor: 'bg-emerald-500/10 border-emerald-500/20 dark:bg-emerald-500/5 dark:border-emerald-500/10' 
-  },
-  jpg: { 
-    icon: FileImage, 
-    color: 'text-emerald-500 dark:text-emerald-400', 
-    bgColor: 'bg-emerald-500/10 border-emerald-500/20 dark:bg-emerald-500/5 dark:border-emerald-500/10' 
-  },
-  jpeg: { 
-    icon: FileImage, 
-    color: 'text-emerald-500 dark:text-emerald-400', 
-    bgColor: 'bg-emerald-500/10 border-emerald-500/20 dark:bg-emerald-500/5 dark:border-emerald-500/10' 
-  },
-  default: { 
-    icon: File, 
-    color: 'text-zinc-400 dark:text-zinc-500', 
-    bgColor: 'bg-zinc-100 border-zinc-200 dark:bg-zinc-800 dark:border-zinc-700' 
-  },
 }
 
 export function SidebarExpanded({
@@ -119,11 +55,8 @@ export function SidebarExpanded({
 
   // Document states inside sidebar
   const { documents, deleteDocument, isLoading, uploadDurations = {} } = useDocumentsUpload()
-  const [previewDocId, setPreviewDocId] = useState<string | null>(null)
-  const [previewFilename, setPreviewFilename] = useState<string>('')
-  const [isPreviewOpen, setIsPreviewOpen] = useState(false)
-  const [documentToDelete, setDocumentToDelete] = useState<Document | null>(null)
-  const [isDeletingDocument, setIsDeletingDocument] = useState(false)
+  const opener = useDocumentOpener()
+  const deletion = useConfirm((doc: Document) => deleteDocument(doc.id))
 
   useEffect(() => {
     setMounted(true)
@@ -131,18 +64,6 @@ export function SidebarExpanded({
 
   // Filter completed documents
   const completedDocs = documents.filter((doc) => doc.status === 'completed')
-
-  const handleConfirmDeleteDocument = async () => {
-    if (!documentToDelete) return
-
-    setIsDeletingDocument(true)
-    try {
-      await deleteDocument(documentToDelete.id)
-      setDocumentToDelete(null)
-    } finally {
-      setIsDeletingDocument(false)
-    }
-  }
 
   return (
     <div className="flex flex-col h-full w-[280px] bg-background border-r">
@@ -245,41 +166,18 @@ export function SidebarExpanded({
               ) : (
                 <div className="flex-1 overflow-y-auto space-y-0.5 px-1 pr-1.5 scrollbar-thin">
                   {completedDocs.map((doc) => {
-                    const fileType = FILE_TYPES[doc.file_type.toLowerCase()] || FILE_TYPES.default
-                    const Icon = fileType.icon
-                    const ext = doc.file_type.toLowerCase()
-                    const isWordOrPpt = ext === 'doc' || ext === 'docx' || ext === 'ppt' || ext === 'pptx'
+                    const isDownload = opensAsDownload(doc.file_type)
 
                     return (
                       <div
                         key={doc.id}
-                        onClick={() => {
-                          if (isWordOrPpt) {
-                            const downloadUrl = documentsAPI.getDownloadUrl(doc.id)
-                            const link = document.createElement('a')
-                            link.href = downloadUrl
-                            link.setAttribute('download', doc.filename)
-                            document.body.appendChild(link)
-                            link.click()
-                            document.body.removeChild(link)
-                          } else {
-                            setPreviewDocId(doc.id)
-                            setPreviewFilename(doc.filename)
-                            setIsPreviewOpen(true)
-                          }
-                        }}
+                        onClick={() => opener.open(doc)}
                         className={cn(
                           'flex items-center gap-2 p-1.5 rounded-lg border border-transparent transition-all select-none group',
                           'hover:bg-muted/70 cursor-pointer hover:border-border/30'
                         )}
                       >
-                        {/* Compact Icon */}
-                        <div className={cn(
-                          "w-7 h-7 rounded-md flex items-center justify-center shrink-0 border transition-transform duration-200 group-hover:scale-105",
-                          fileType.bgColor
-                        )}>
-                          <Icon className={cn('w-4 h-4', fileType.color)} />
-                        </div>
+                        <FileTypeIcon fileType={doc.file_type} compact />
 
                         {/* Compact Truncated Name */}
                         <div className="flex-1 min-w-0">
@@ -298,7 +196,7 @@ export function SidebarExpanded({
 
                         {/* Inline Hover Action Helper & Trash */}
                         <div className="shrink-0 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                          {isWordOrPpt ? (
+                          {isDownload ? (
                             <Download className="w-3.5 h-3.5 text-muted-foreground hover:text-foreground" />
                           ) : (
                             <Eye className="w-3.5 h-3.5 text-muted-foreground hover:text-foreground" />
@@ -309,7 +207,7 @@ export function SidebarExpanded({
                             title="Xoá tài liệu"
                             onClick={(e) => {
                               e.stopPropagation()
-                              setDocumentToDelete(doc)
+                              deletion.ask(doc)
                             }}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -354,51 +252,14 @@ export function SidebarExpanded({
         </div>
       )}
 
-      {/* Preview Dialog inside Sidebar to enable preview on any page */}
-      <DocumentPreviewDialog
-        documentId={previewDocId}
-        filename={previewFilename}
-        isOpen={isPreviewOpen}
-        onClose={() => setIsPreviewOpen(false)}
+      {/* Preview and delete dialogs live in the sidebar so they work on every page */}
+      <DocumentPreviewDialog {...opener.previewProps} />
+      <DeleteDocumentDialog
+        document={deletion.target}
+        busy={deletion.busy}
+        onConfirm={deletion.confirm}
+        onDismiss={deletion.dismiss}
       />
-
-      <AlertDialog
-        open={documentToDelete !== null}
-        onOpenChange={(open) => {
-          if (!open && !isDeletingDocument) {
-            setDocumentToDelete(null)
-          }
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Xoá tài liệu?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Tài liệu “{documentToDelete?.filename}” sẽ bị xoá khỏi thư viện và không còn được dùng để tra cứu trong chat.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isDeletingDocument}>Huỷ</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={isDeletingDocument}
-              onClick={(event) => {
-                event.preventDefault()
-                handleConfirmDeleteDocument()
-              }}
-            >
-              {isDeletingDocument ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Đang xoá
-                </>
-              ) : (
-                'Xoá tài liệu'
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }

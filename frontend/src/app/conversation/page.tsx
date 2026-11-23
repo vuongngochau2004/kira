@@ -39,7 +39,6 @@ function ConversationContent() {
     <div className="h-full flex flex-col overflow-hidden bg-background min-h-0">
       <ChatView
         messages={chat.messages}
-        optimisticMessages={chat.optimisticMessages}
         isLoading={chat.isLoading || storeLoading}
         isOptimistic={chat.isOptimistic}
         onSendMessage={chat.sendMessage}
@@ -48,7 +47,6 @@ function ConversationContent() {
         error={chat.error}
         retryMessage={chat.retryMessage}
         isRetryable={chat.isRetryable}
-        errorType={chat.errorType}
         activeConversationId={isNewChat ? null : conversationId}
         isNewChat={isNewChat}
       />

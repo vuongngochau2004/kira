@@ -114,4 +114,30 @@ describe('useChat first conversation', () => {
       content: 'Draft', streamingState: 'stopped', sources: undefined,
     })
   })
+
+  it('keeps the error and retries the first question when creating the conversation failed', async () => {
+    const conversation = {
+      id: 'conversation-1', user_id: 'user-1', title: null, source: 'web',
+      status: 'active', created_at: '', updated_at: '',
+    }
+    vi.mocked(conversationsAPI.create)
+      .mockRejectedValueOnce(new Error('Server busy'))
+      .mockResolvedValueOnce(conversation)
+    vi.mocked(chatAPI.streamMessage).mockImplementation(async function* () {
+      yield { type: 'token' as const, data: { text: 'OK' } }
+      yield { type: 'done' as const, data: { conversation_id: 'conversation-1', message_id: 'm1' } }
+    })
+
+    const { result } = renderHook(() => useChat())
+    await act(async () => { await result.current.sendMessage('Question') })
+
+    expect(result.current.error).toBe('Server busy')
+    expect(result.current.isRetryable).toBe(true)
+    expect(result.current.messages).toEqual([])
+
+    await act(async () => { result.current.retryMessage() })
+    await waitFor(() => expect(result.current.messages.some((message) => message.content === 'OK')).toBe(true))
+    expect(chatAPI.streamMessage).toHaveBeenCalledWith('Question', 'conversation-1', expect.anything())
+    expect(result.current.isRetryable).toBe(false)
+  })
 })

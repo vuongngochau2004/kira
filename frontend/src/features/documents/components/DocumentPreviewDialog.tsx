@@ -1,6 +1,5 @@
 "use client"
 
-import React from "react"
 import {
   Dialog,
   DialogContent,
@@ -9,6 +8,7 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { documentsAPI } from '@/features/documents/api'
+import { cn } from '@/lib/utils'
 import { Download, FileText, ExternalLink } from "lucide-react"
 
 interface DocumentPreviewDialogProps {
@@ -27,22 +27,15 @@ export function DocumentPreviewDialog({
   if (!documentId || !isOpen) return null
 
   const downloadUrl = documentsAPI.getDownloadUrl(documentId)
-  const isPdf = filename.toLowerCase().endsWith(".pdf")
-  const isImage = filename.toLowerCase().endsWith(".png") ||
-                  filename.toLowerCase().endsWith(".jpg") ||
-                  filename.toLowerCase().endsWith(".jpeg") ||
-                  filename.toLowerCase().endsWith(".gif") ||
-                  filename.toLowerCase().endsWith(".webp")
-  const isTxt = filename.toLowerCase().endsWith(".txt")
+  const lower = filename.toLowerCase()
+  const inline = lower.endsWith(".pdf") || lower.endsWith(".txt")
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         className={cn(
           "bg-background border border-border shadow-2xl p-0 overflow-hidden gap-0 rounded-xl flex flex-col",
-          isImage
-            ? "max-w-3xl w-[90vw] max-h-[85vh]"
-            : "max-w-5xl w-[95vw] h-[85vh]"
+          "max-w-5xl w-[95vw] h-[85vh]"
         )}
       >
         {/* Header Section */}
@@ -87,25 +80,10 @@ export function DocumentPreviewDialog({
 
         {/* Dynamic File Viewer Body */}
         <div className="flex-1 min-h-0 bg-muted/5 flex items-center justify-center overflow-hidden">
-          {isPdf || isTxt ? (
-            // Direct browser native viewer supporting page scrolling, zoom in/out, fit page, print, find
-            <iframe
-              src={downloadUrl}
-              className="w-full h-full border-0 bg-background"
-              title={filename}
-            />
-          ) : isImage ? (
-            // Centered Image Lightbox
-            <div className="p-6 max-w-full max-h-[70vh] flex items-center justify-center overflow-auto">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={downloadUrl}
-                alt={filename}
-                className="max-w-full max-h-[65vh] object-contain rounded-lg border border-border shadow-sm hover:scale-105 transition-transform duration-200"
-              />
-            </div>
+          {inline ? (
+            // The browser's own viewer: scrolling, zoom, print and find
+            <iframe src={downloadUrl} className="w-full h-full border-0 bg-background" title={filename} />
           ) : (
-            // Fallback warning (normally won't trigger because Word/PPT are handled with direct download)
             <div className="p-8 text-center">
               <p className="text-sm text-muted-foreground">Định dạng file không hỗ trợ xem trực tuyến.</p>
             </div>
@@ -114,9 +92,4 @@ export function DocumentPreviewDialog({
       </DialogContent>
     </Dialog>
   )
-}
-
-// Utility to handle conditional Tailwind classnames safely
-function cn(...classes: (string | boolean | null | undefined)[]) {
-  return classes.filter(Boolean).join(" ")
 }
