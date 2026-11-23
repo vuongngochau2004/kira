@@ -8,7 +8,8 @@ import statistics
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from kira.documents.ingestion.headings import heading_level, normalize_text, structural_level
+from kira.core.text import normalize_text
+from kira.documents.ingestion.headings import heading_level, structural_level
 from kira.documents.ingestion.model import BBox, Block, BlockKind
 
 FontLevel = Callable[[float | None], int | None]

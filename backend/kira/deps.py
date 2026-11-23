@@ -20,8 +20,10 @@ from kira.documents.repository import DocumentRepository
 from kira.documents.upload import UploadDocument
 from kira.providers.embedding import TEIEmbedding
 from kira.providers.ocr import PaddleOCR
+from kira.providers.rerank import TEIReranker
 from kira.providers.storage import MinioStorage
 from kira.providers.vector_store import QdrantVectorStore
+from kira.search.service import SearchDocuments
 from kira.worker import CeleryTaskQueue
 
 # ---------------------------------------------------------------------------
@@ -47,6 +49,11 @@ def get_vector_store() -> QdrantVectorStore:
 @cache
 def get_ocr() -> PaddleOCR:
     return PaddleOCR()
+
+
+@cache
+def get_reranker() -> TEIReranker:
+    return TEIReranker()
 
 
 # ---------------------------------------------------------------------------
@@ -104,4 +111,16 @@ def cancel_document_service(db: AsyncSession) -> CancelDocument:
         vector_store=get_vector_store(),
         storage=get_storage(),
         task_queue=CeleryTaskQueue(),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Search
+# ---------------------------------------------------------------------------
+
+
+@cache
+def search_service() -> SearchDocuments:
+    return SearchDocuments(
+        embedding=get_embedding(), vector_store=get_vector_store(), reranker=get_reranker()
     )

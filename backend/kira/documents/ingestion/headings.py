@@ -7,7 +7,8 @@ Levels: 1 = Phần / Phụ lục / an all-caps title, 2 = Chương / Roman numer
 """
 
 import re
-import unicodedata
+
+from kira.core.text import normalize_text
 
 _MAX_HEADING_CHARS = 120
 _MAX_CAPS_TITLE_CHARS = 80
@@ -29,11 +30,6 @@ _BOILERPLATE = {
     "độc lập - tự do - hạnh phúc",
     "độc lập – tự do – hạnh phúc",
 }
-
-
-def normalize_text(text: str) -> str:
-    """NFC-compose Vietnamese diacritics and collapse all whitespace to single spaces."""
-    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", text)).strip()
 
 
 def _is_upper(text: str) -> bool:

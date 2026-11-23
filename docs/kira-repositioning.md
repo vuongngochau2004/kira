@@ -215,11 +215,20 @@ chạy lại `index`. Cả hai idempotent và dừng khi người dùng huỷ t�
 
 ### 4.3 Retrieval
 
-- **Hybrid ngay trong Qdrant**: collection có hai named vector, `dense` (bge-m3, 1024 chiều) và `sparse`
-  (BM25 dùng tokenizer tiếng Việt PyVi đang có, modifier `idf`). Truy vấn bằng Query API với hai `prefetch` và
-  `fusion: rrf`, lọc `user_id` (sau này là `org_id`, `acl`) ở phía server.
-- Xóa `BM25IndexManager` in-memory và fusion bằng Python (sửa R1, R2).
-- Rerank bằng TEI `bge-reranker-v2-m3` (đã có, đã là mặc định). Xóa nhánh rerank bằng LLM.
+> **Đã triển khai ở giai đoạn 3** (`backend/kira/search/`, `providers/vector_store.py`, `providers/rerank.py`).
+
+- **Hybrid ngay trong Qdrant**: collection có hai named vector, `dense` (bge-m3, 1024 chiều, cosine) và `sparse`
+  (modifier `idf`). Truy vấn bằng Query API: hai `prefetch` (40 ứng viên mỗi nhánh) + `fusion: rrf`, lọc `user_id`
+  phía server; payload index trên `user_id` và `document_id`.
+- **BM25 không cần bộ tách từ** (`search/sparse.py`): term là âm tiết + cặp âm tiết liền nhau, nên từ ghép
+  ("văn bằng") và số hiệu văn bản ("1280/QĐ-ĐHĐN") vẫn khớp. Văn bản lưu phần TF của BM25 (k1 = 1.2, b = 0.75),
+  Qdrant cộng IDF lúc truy vấn. Không thêm lại `pyvi` (kéo theo scikit-learn và crfsuite).
+- **Rerank** qua `/rerank` của gateway TEI (`bge-reranker-v2-m3`) trên "heading path + nội dung"; rerank lỗi thì giữ
+  thứ tự RRF và đánh dấu `reranked: false`.
+- `POST /api/v1/search` trả về chunk kèm `filename`, `page_start/end`, `heading_path`, `section`, điểm rerank.
+- `python -m kira.documents.cli reindex [--recreate] [--document ID]` index lại từ `DocumentModel` đã lưu; kiểm tra
+  layout collection trước khi đụng vào trạng thái tài liệu.
+- Qdrant ghim `v1.19.0` (khớp `qdrant-client` 1.19).
 
 ### 4.4 Đường hỏi đáp: một workflow, không có "agent"
 
@@ -351,8 +360,9 @@ trích dẫn · 6 eval và vận hành on-prem · 7 quét dọn và review.
 | 0. Chuẩn bị | Xong | Tag `pre-rebuild`, `docs/rebuild/keep.txt` |
 | 1. Đập | Xong (`c1201fb`) | 308 file bị xóa; `POST /chat/stream` trả 501 |
 | 2. Ingestion có cấu trúc | Xong (`510c9d5`) | Đã chạy thật end-to-end (xem bên dưới) |
-| 3. Hybrid search | **Tiếp theo** | Xem ghi chú chuẩn bị |
-| 4–7 | Chưa làm | |
+| 3. Hybrid search | Xong | Đã chạy thật (xem bên dưới) |
+| 4. Workflow trả lời | **Tiếp theo** | |
+| 5–7 | Chưa làm | |
 
 **Kết quả chạy thật giai đoạn 2** (API → Celery `documents.parse` → `documents.index` → TEI thật → Qdrant + Postgres):
 
@@ -373,20 +383,21 @@ trích dẫn · 6 eval và vận hành on-prem · 7 quét dọn và review.
     layer, nên tài liệu vẫn completed nhưng chunk là rác (kiểu "thirc hin Chi thj"). Khi có OCR, chạy lại
     `documents.parse` cho các tài liệu có `ocr_page_count > 0`.
   - Khảo sát 33 PDF thật: 24/33 cần OCR hoàn toàn, nên chất lượng thật chỉ đo được sau khi có OCR.
-- **Việc của giai đoạn 3**:
-  1. Collection Qdrant mới với named vector `dense` (1024, cosine) và `sparse` (modifier `idf`); bump
-     `qdrant-client` (hiện `>=1.7`) lên bản có Query API; compose đã ghim Qdrant `v1.13.4`.
-  2. Sparse vector BM25 tiếng Việt: thêm lại `pyvi` (đã gỡ ở giai đoạn 1) để tách từ, băm token thành chỉ số.
-  3. `documents.index` ghi cả dense và sparse; payload đã có `user_id`, `document_id`, `section`, `page_start`,
-     `page_end`, `heading_path`.
-  4. `search/hybrid.py`: hai `prefetch` + `fusion: rrf`, lọc `user_id` phía server, rerank qua `/rerank` của gateway.
-  5. Script reindex: chạy lại `documents.index` cho mọi tài liệu từ `DocumentModel` đã lưu (không cần OCR).
-  6. Collection cũ `document_chunks` chỉ có dense vector không tên; dữ liệu dev hiện có 3 tài liệu test, xoá và
-     tạo lại collection là đủ.
-- **Đang dở, chưa commit**: health TEI theo kiểu gateway (`/health/{kind}`, 404 thì thử `/health`), reranker
-  dùng chung `TEI_BASE_URL`, thông báo lỗi khi thiếu OCR. 106 test unit qua.
-- **Dữ liệu dev** sau lần chạy thử: user `tester@example.org`, 3 tài liệu trên; hạ tầng (Postgres, Qdrant, MinIO,
-  Redis) đang chạy, backend và worker đã tắt.
+**Kết quả chạy thật giai đoạn 3** (`reindex --recreate` 3/3 tài liệu, rồi `POST /api/v1/search`, top 3):
+
+| Câu hỏi | Kết quả đứng đầu | Điểm rerank #1 / #2 |
+|---|---|---|
+| "thời hạn cấp bản sao văn bằng" | Bảng "Thời hạn giải quyết" trong DOCX | 0.675 / 0.038 |
+| "quyết định số hóa văn bằng có hiệu lực từ khi nào" | doc13, Điều 2 "có hiệu lực kể từ ngày ký" | 0.982 / 0.305 |
+| "1280/QĐ-ĐHĐN" | doc13, phần đầu văn bản chứa số hiệu | 0.401 / 0.246 |
+| "ai chịu trách nhiệm thi hành quy trình một cửa" | DOCX, Điều 3 "Trưởng phòng Tổ chức …" | 0.993 / 0.216 |
+
+Kết quả không liên quan có điểm rerank dưới 0.05, nên ngưỡng "không tìm thấy" ở giai đoạn 4 có thể đặt quanh
+0.1–0.2 (chốt bằng eval). Bài học: lần reindex đầu chạy trên collection cũ đã đánh FAILED cả 3 tài liệu; CLI giờ
+kiểm tra layout trước và chọn mọi tài liệu đã parse (completed hoặc failed).
+
+- **Dữ liệu dev**: user `tester@example.org`, 3 tài liệu trên, đã index theo layout hybrid; hạ tầng (Postgres,
+  Qdrant 1.19, MinIO, Redis) đang chạy, backend và worker đã tắt.
 
 ---
 

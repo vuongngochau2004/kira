@@ -265,6 +265,24 @@ async def delete_document(
     return result.scalar_one_or_none() is not None
 
 
+async def list_reindexable_documents(
+    db: AsyncSession, document_id: UUID | None = None
+) -> list[tuple[UUID, UUID]]:
+    """(document id, owner id) of parsed documents that finished, successfully or not."""
+    from kira.constants import DocumentStatus
+    from kira.db.models import Document
+
+    query = select(Document.id, Document.user_id).where(
+        Document.parser_version.is_not(None),
+        Document.status.in_([DocumentStatus.COMPLETED.value, DocumentStatus.FAILED.value]),
+        Document.deleted_at.is_(None),
+    )
+    if document_id is not None:
+        query = query.where(Document.id == document_id)
+    result = await db.execute(query.order_by(Document.created_at))
+    return [(row[0], row[1]) for row in result.all()]
+
+
 async def record_parse_result(
     document_id: UUID,
     page_count: int,
@@ -436,6 +454,11 @@ class DocumentRepository:
             user_id=user_id,
             db=self.db,
         )
+
+    async def list_reindexable_documents(
+        self, document_id: UUID | None = None
+    ) -> list[tuple[UUID, UUID]]:
+        return await list_reindexable_documents(self.db, document_id)
 
     async def record_parse_result(
         self, document_id: UUID, page_count: int, ocr_page_count: int, parser_version: int

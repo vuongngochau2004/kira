@@ -23,6 +23,7 @@ from kira.providers.embedding import TEIEmbedding
 from kira.providers.ocr import PaddleOCR
 from kira.providers.storage import MinioStorage
 from kira.providers.vector_store import QdrantVectorStore, VectorDocument
+from kira.search.sparse import encode_document
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +113,27 @@ class ParseDocument:
             return await parse_file(str(path), file_type.lower(), self.ocr)
 
 
+def _point(
+    chunk: Chunk, point_id: str, dense: list[float], document, user_id: UUID
+) -> VectorDocument:
+    return VectorDocument(
+        id=point_id,
+        text=chunk.text,
+        dense=dense,
+        sparse=encode_document(chunk.embedding_text),
+        payload={
+            "document_id": str(document.id),
+            "user_id": str(user_id),
+            "filename": document.filename,
+            "chunk_index": chunk.index,
+            "section": chunk.section,
+            "page_start": chunk.page_start,
+            "page_end": chunk.page_end,
+            "heading_path": chunk.heading_path,
+        },
+    )
+
+
 class IndexDocument:
     """Stage 2: chunk the stored model, embed the chunks and write vectors and rows."""
 
@@ -145,7 +167,7 @@ class IndexDocument:
             chunks = chunk_document(model, title=document.filename, max_tokens=self.max_tokens)
             if not chunks:
                 return await _fail(self.repository, document_id, ERR_NO_CHUNKS)
-            rows = await self._write_vectors(document_id, user_id, chunks)
+            rows = await self._write_vectors(document, user_id, chunks)
         except Exception as exc:
             logger.exception("Indexing failed for document %s", document_id)
             await self._drop_vectors(document_id)
@@ -161,46 +183,29 @@ class IndexDocument:
         logger.info("Indexed document %s: chunks=%d", document_id, len(rows))
         return StageResult(success=True, chunk_count=len(rows))
 
-    async def _write_vectors(
-        self, document_id: UUID, user_id: UUID, chunks: list[Chunk]
-    ) -> list[dict]:
+    async def _write_vectors(self, document, user_id: UUID, chunks: list[Chunk]) -> list[dict]:
         vectors = await self.embedding.embed_batch([chunk.embedding_text for chunk in chunks])
         rows, points = [], []
         for chunk, vector in zip(chunks, vectors, strict=True):
-            point_id = str(uuid.uuid5(document_id, f"chunk-{chunk.index}"))
-            metadata = {"heading_path": chunk.heading_path, "boxes": chunk.boxes}
-            rows.append(
-                {
-                    "index": chunk.index,
-                    "content": chunk.text,
-                    "section": chunk.section,
-                    "page_start": chunk.page_start,
-                    "page_end": chunk.page_end,
-                    "token_count": chunk.token_count,
-                    "metadata": metadata,
-                    "embedding_model": self.embedding_model,
-                    "qdrant_point_id": point_id,
-                }
-            )
-            points.append(
-                VectorDocument(
-                    id=point_id,
-                    text=chunk.text,
-                    embedding=vector,
-                    metadata={
-                        "document_id": str(document_id),
-                        "user_id": str(user_id),
-                        "chunk_index": chunk.index,
-                        "section": chunk.section,
-                        "page_start": chunk.page_start,
-                        "page_end": chunk.page_end,
-                        "heading_path": chunk.heading_path,
-                    },
-                )
-            )
-        await self.vector_store.delete_document(document_id)
+            point_id = str(uuid.uuid5(document.id, f"chunk-{chunk.index}"))
+            rows.append(self._row(chunk, point_id))
+            points.append(_point(chunk, point_id, vector, document, user_id))
+        await self.vector_store.delete_document(document.id)
         await self.vector_store.upsert(points)
         return rows
+
+    def _row(self, chunk: Chunk, point_id: str) -> dict:
+        return {
+            "index": chunk.index,
+            "content": chunk.text,
+            "section": chunk.section,
+            "page_start": chunk.page_start,
+            "page_end": chunk.page_end,
+            "token_count": chunk.token_count,
+            "metadata": {"heading_path": chunk.heading_path, "boxes": chunk.boxes},
+            "embedding_model": self.embedding_model,
+            "qdrant_point_id": point_id,
+        }
 
     async def _drop_vectors(self, document_id: UUID) -> None:
         try:

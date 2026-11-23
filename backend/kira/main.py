@@ -14,6 +14,7 @@ from kira.core.health import log_startup_service_health
 from kira.core.logger import setup_logging
 from kira.db.session import close_db, init_db
 from kira.documents.router import router as documents_router
+from kira.search.router import router as search_router
 
 
 @asynccontextmanager
@@ -51,6 +52,7 @@ def _setup_routes(app: FastAPI) -> None:
     """Mount the feature routers."""
     app.include_router(auth_router, prefix="/api/v1/auth", tags=["auth"])
     app.include_router(documents_router, prefix="/api/v1/documents", tags=["documents"])
+    app.include_router(search_router, prefix="/api/v1/search", tags=["search"])
     app.include_router(chat_router, prefix="/api/v1/chat", tags=["chat"])
 
 

@@ -1,6 +1,7 @@
 import pytest
 
-from kira.documents.ingestion.headings import heading_level, normalize_text
+from kira.core.text import normalize_text
+from kira.documents.ingestion.headings import heading_level
 
 
 @pytest.mark.parametrize(

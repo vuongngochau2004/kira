@@ -8,7 +8,8 @@ from docx.document import Document as DocxDocument
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
-from kira.documents.ingestion.headings import heading_level, normalize_text
+from kira.core.text import normalize_text
+from kira.documents.ingestion.headings import heading_level
 from kira.documents.ingestion.model import Block, BlockKind, DocumentModel
 
 _LIST_MARKER = re.compile(r"^([-+•–*]\s|[a-zđ]\)\s|\d+[.)]\s)")

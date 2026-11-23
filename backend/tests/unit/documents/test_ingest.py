@@ -137,8 +137,10 @@ async def test_index_writes_vectors_then_rows_and_completes() -> None:
     assert result.success and result.chunk_count == 1
     assert vectors.calls == ["delete", "upsert"]
     [point] = vectors.points
-    assert point.metadata["user_id"] == str(USER_ID)
-    assert point.metadata["heading_path"] == ["Tiếp nhận hồ sơ"]
+    assert point.payload["user_id"] == str(USER_ID)
+    assert point.payload["filename"] == "quy-trinh.md"
+    assert point.payload["heading_path"] == ["Tiếp nhận hồ sơ"]
+    assert point.sparse.indices and len(point.dense) == 2
     [row] = repository.rows or []
     assert row["content"] == "Tiếp nhận hồ sơ\nBộ phận một cửa tiếp nhận."
     assert row["qdrant_point_id"] == point.id

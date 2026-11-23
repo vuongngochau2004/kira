@@ -23,7 +23,7 @@ services:
 
   # ===== Qdrant (Vector DB) =====
   qdrant:
-    image: qdrant/qdrant:v1.13.4  # hybrid queries (prefetch + RRF) need >= 1.10
+    image: qdrant/qdrant:v1.19.0  # matches qdrant-client 1.19; hybrid queries need >= 1.10
     container_name: kira-simple-qdrant
     restart: unless-stopped
     ports:

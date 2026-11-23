@@ -4,7 +4,7 @@ On-prem document Q&A for Vietnamese internal documents. Users upload scanned or 
 KIRA ingests them, and answers questions with citations that point to the exact page. Every model runs on the
 organization's own servers; no document text leaves the deployment.
 
-> **Status: rebuild in progress** on branch `rebuild/v2`. Upload and structured ingestion (phase 2) work; the answer workflow
+> **Status: rebuild in progress** on branch `rebuild/v2`. Upload, structured ingestion (phase 2) and hybrid search (`POST /api/v1/search`, phase 3) work; the answer workflow
 > (`POST /api/v1/chat/stream`) returns 501 until phase 4. The design and the phase plan are in
 > [docs/kira-repositioning.md](docs/kira-repositioning.md). The previous system is tagged `pre-rebuild`.
 

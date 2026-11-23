@@ -51,10 +51,12 @@ kira/
   constants.py     enums (DocumentStatus, MessageRole, UserRole) and shared constants
   core/            technical helpers without business logic (logging, health, cors, errors, tracing)
   db/              session.py, models.py (all ORM), queries.py, migrate.py, migrations/ (Alembic)
-  providers/       embedding.py (TEI), ocr.py (PaddleOCR), storage.py (MinIO), vector_store.py (Qdrant)
+  providers/       embedding.py (TEI), rerank.py (TEI), ocr.py (PaddleOCR), storage.py (MinIO),
+                   vector_store.py (Qdrant: dense + sparse named vectors, hybrid RRF query)
   auth/            login/register/JWT cookie/rate limit
-  documents/       upload/list/delete/cancel, ingest.py (ParseDocument, IndexDocument), tasks.py
+  documents/       upload/list/delete/cancel, ingest.py (ParseDocument, IndexDocument), tasks.py, cli.py (reindex)
     ingestion/     model.py (DocumentModel), pdf.py, office.py, layout.py, headings.py, quality.py, chunk.py
+  search/          sparse.py (Vietnamese BM25 vectors), service.py (SearchDocuments), router (POST /search)
   chat/            router (conversation CRUD + stream), messages.py (persistence), repository, history
 ```
 
@@ -95,6 +97,8 @@ Also:
 | Change | Files |
 |---|---|
 | Parsing / chunking | `backend/kira/documents/ingestion/` |
+| Retrieval (hybrid, rerank, BM25 terms) | `backend/kira/search/`, `providers/vector_store.py`, `providers/rerank.py` |
+| Qdrant collection layout | `providers/vector_store.py`, then `python -m kira.documents.cli reindex --recreate` |
 | Supported upload types | `backend/kira/documents/ingestion/parse.py` (`SUPPORTED_TYPES`) |
 | New DB column | `backend/kira/db/models.py` + `make db-revision MSG="..."` |
 | Settings | `backend/kira/config.py` (every field must be read by code) + `.env.example` |
@@ -121,7 +125,16 @@ POST /api/v1/documents/upload -> documents/router.py (rejects types outside SUPP
 ```
 
 Requires Redis and a running worker: `make dev-worker`. `documents.index` can be re-run from the stored model
-without parsing or OCR again. User document text is never written to local disk.
+without parsing or OCR again (`python -m kira.documents.cli reindex`). User document text is never written to
+local disk.
+
+### Search
+
+```text
+POST /api/v1/search -> search/router.py -> search/service.py SearchDocuments
+  -> TEI embed(query) + sparse.encode_query -> Qdrant prefetch dense + sparse (user_id filter) -> RRF
+  -> TEI /rerank (heading path + text) -> top-k hits with filename, pages, heading path
+```
 
 ## Configuration Notes
 
