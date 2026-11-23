@@ -53,7 +53,24 @@ async def _active_document(repository: DocumentRepository, document_id: UUID, us
     return document
 
 
-async def _fail(repository: DocumentRepository, document_id: UUID, error: str) -> StageResult:
+async def _unindex(
+    repository: DocumentRepository, vector_store: QdrantVectorStore, document_id: UUID
+) -> None:
+    """Remove vectors and chunk rows, so a failed or cancelled document is never searched."""
+    try:
+        await vector_store.delete_document(document_id)
+        await repository.replace_chunks(document_id, [])
+    except Exception:
+        logger.warning("Failed to unindex document %s", document_id, exc_info=True)
+
+
+async def _fail(
+    repository: DocumentRepository,
+    vector_store: QdrantVectorStore,
+    document_id: UUID,
+    error: str,
+) -> StageResult:
+    await _unindex(repository, vector_store, document_id)
     await repository.update_document_status(
         document_id=document_id, status=DocumentStatus.FAILED.value, error_message=error[:1000]
     )
@@ -70,10 +87,17 @@ def _no_text_reason(model: DocumentModel) -> str:
 class ParseDocument:
     """Stage 1: read the original file into a stored ``DocumentModel``."""
 
-    def __init__(self, repository: DocumentRepository, storage: MinioStorage, ocr: PaddleOCR):
+    def __init__(
+        self,
+        repository: DocumentRepository,
+        storage: MinioStorage,
+        ocr: PaddleOCR,
+        vector_store: QdrantVectorStore,
+    ):
         self.repository = repository
         self.storage = storage
         self.ocr = ocr
+        self.vector_store = vector_store
 
     async def execute(self, document_id: UUID, user_id: UUID) -> StageResult:
         document = await _active_document(self.repository, document_id, user_id)
@@ -84,18 +108,17 @@ class ParseDocument:
         )
         try:
             model = await self._parse(document.storage_path, document.file_type)
+            if not model.has_text:
+                return await self._fail(document_id, _no_text_reason(model))
+            await self.storage.upload(
+                model_key(document.storage_path), model.to_json(), content_type="application/json"
+            )
+            await self.repository.record_parse_result(
+                document_id, model.page_count, model.ocr_page_count, model.version
+            )
         except Exception as exc:
             logger.exception("Parsing failed for document %s", document_id)
-            return await _fail(self.repository, document_id, f"Parsing failed: {exc}")
-        if not model.has_text:
-            return await _fail(self.repository, document_id, _no_text_reason(model))
-
-        await self.storage.upload(
-            model_key(document.storage_path), model.to_json(), content_type="application/json"
-        )
-        await self.repository.record_parse_result(
-            document_id, model.page_count, model.ocr_page_count, model.version
-        )
+            return await self._fail(document_id, f"Parsing failed: {exc}")
         logger.info(
             "Parsed document %s: pages=%d ocr_pages=%d blocks=%d",
             document_id,
@@ -104,6 +127,9 @@ class ParseDocument:
             len(model.blocks),
         )
         return StageResult(success=True)
+
+    async def _fail(self, document_id: UUID, error: str) -> StageResult:
+        return await _fail(self.repository, self.vector_store, document_id, error)
 
     async def _parse(self, storage_path: str, file_type: str) -> DocumentModel:
         data = await self.storage.download(storage_path)
@@ -167,20 +193,20 @@ class IndexDocument:
             )
             chunks = chunk_document(model, title=document.filename, max_tokens=self.max_tokens)
             if not chunks:
-                return await _fail(self.repository, document_id, ERR_NO_CHUNKS)
+                return await self._fail(document_id, ERR_NO_CHUNKS)
             rows = await self._write_vectors(document, user_id, chunks)
+            if await _active_document(self.repository, document_id, user_id) is None:
+                await _unindex(self.repository, self.vector_store, document_id)
+                return _CANCELLED
+            await self.repository.replace_chunks(document_id, rows)
+            await self.repository.update_document_status(
+                document_id=document_id,
+                status=DocumentStatus.COMPLETED.value,
+                chunk_count=len(rows),
+            )
         except Exception as exc:
             logger.exception("Indexing failed for document %s", document_id)
-            await self._drop_vectors(document_id)
-            return await _fail(self.repository, document_id, f"Indexing failed: {exc}")
-
-        if await _active_document(self.repository, document_id, user_id) is None:
-            await self._drop_vectors(document_id)
-            return _CANCELLED
-        await self.repository.replace_chunks(document_id, rows)
-        await self.repository.update_document_status(
-            document_id=document_id, status=DocumentStatus.COMPLETED.value, chunk_count=len(rows)
-        )
+            return await self._fail(document_id, f"Indexing failed: {exc}")
         logger.info("Indexed document %s: chunks=%d", document_id, len(rows))
         return StageResult(success=True, chunk_count=len(rows))
 
@@ -208,8 +234,5 @@ class IndexDocument:
             "qdrant_point_id": point_id,
         }
 
-    async def _drop_vectors(self, document_id: UUID) -> None:
-        try:
-            await self.vector_store.delete_document(document_id)
-        except Exception:
-            logger.warning("Failed to remove vectors of document %s", document_id, exc_info=True)
+    async def _fail(self, document_id: UUID, error: str) -> StageResult:
+        return await _fail(self.repository, self.vector_store, document_id, error)

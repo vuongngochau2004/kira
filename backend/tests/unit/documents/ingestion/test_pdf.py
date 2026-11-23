@@ -130,6 +130,20 @@ async def test_pages_without_text_are_ocr_d_and_boxes_scaled_to_points(tmp_path:
     assert model.blocks[0].bbox == pytest.approx((100.0, 100.0, 200.0, 120.0))
 
 
+async def test_plain_text_ocr_gives_blocks_without_boxes(tmp_path: Path) -> None:
+    """Synthetic reading-order boxes must not become highlights or header/footer guesses."""
+    pdf = tmp_path / "scan.pdf"
+    doc = pymupdf.open()
+    doc.new_page(width=595, height=842)
+    doc.save(pdf)
+    lines = [OCRLine("Công văn số 12", (0, 0, 0, 18)), OCRLine("Nội dung công văn", (0, 20, 0, 38))]
+
+    model = await parse_pdf(str(pdf), FakeOCR(OCRPage(lines, 0.9, positioned=False)))
+
+    assert [b.text for b in model.blocks] and all(b.bbox is None for b in model.blocks)
+    assert all(b.kind is not BlockKind.HEADER for b in model.blocks)
+
+
 async def test_ocr_failure_is_recorded_on_the_page(tmp_path: Path) -> None:
     pdf = tmp_path / "scan.pdf"
     doc = pymupdf.open()

@@ -124,25 +124,33 @@ class _Section:
     blocks: list[Block] = field(default_factory=list)
 
 
-def _body(blocks: list[Block]) -> list[Block]:
-    """Blocks worth retrieving: no headers/footers, no signature block (rest of its page)."""
-    body, signature_page = [], None
+def _body(blocks: list[Block], paginated: bool) -> list[Block]:
+    """Blocks worth retrieving: no headers/footers and no signature block.
+
+    The signature block runs from "Nơi nhận" to the end of its page; without pages (DOCX, text) it
+    ends at the next heading, so an attached regulation after the signature is still indexed.
+    """
+    body: list[Block] = []
+    signature: Block | None = None
     for block in blocks:
-        if signature_page is not None and block.page == signature_page:
-            continue
-        signature_page = None
+        if signature is not None:
+            same_page = paginated and block.page == signature.page
+            before_heading = not paginated and block.kind is not BlockKind.HEADING
+            if same_page or before_heading:
+                continue
+            signature = None
         if _SIGNATURE_START.match(block.text):
-            signature_page = block.page
+            signature = block
         elif block.kind not in _SKIPPED:
             body.append(block)
     return body
 
 
-def _sections(blocks: list[Block]) -> list[_Section]:
+def _sections(blocks: list[Block], paginated: bool) -> list[_Section]:
     """Group body blocks under their heading path; each heading opens a new section."""
     stack: list[tuple[int, str]] = []
     sections = [_Section(path=[])]
-    for block in _body(blocks):
+    for block in _body(blocks, paginated):
         if block.kind is BlockKind.HEADING:
             level = block.level or 1
             stack = [entry for entry in stack if entry[0] < level] + [(level, block.text)]
@@ -174,7 +182,7 @@ def _section_groups(section: _Section, max_tokens: int) -> list[tuple[str, list[
 def chunk_document(model: DocumentModel, title: str, max_tokens: int) -> list[Chunk]:
     """Chunks of ``model`` in reading order; ``title`` is prepended to the embedding text."""
     chunks: list[Chunk] = []
-    for number, section in enumerate(_sections(model.blocks)):
+    for number, section in enumerate(_sections(model.blocks, model.paginated)):
         context = "\n".join(part for part in (title, " > ".join(section.path)) if part)
         for text, blocks in _section_groups(section, max_tokens):
             pages = [block.page for block in blocks]

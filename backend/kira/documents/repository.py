@@ -96,6 +96,24 @@ class DocumentRepository:
         )
         await self.db.commit()
 
+    async def claim_for_processing(self, document_id: UUID, user_id: UUID, stage: str) -> bool:
+        """Mark an idle document as processing; False when it is busy, cancelled or not the user's.
+
+        One conditional UPDATE, so two concurrent reprocess requests cannot both start a pipeline.
+        """
+        result = await self.db.execute(
+            update(Document)
+            .where(
+                *_live(document_id),
+                Document.user_id == user_id,
+                Document.status.not_in([*_BUSY, DocumentStatus.CANCELLED.value]),
+            )
+            .values(status=DocumentStatus.PROCESSING.value, stage=stage, updated_at=utc_now())
+            .returning(Document.id)
+        )
+        await self.db.commit()
+        return result.scalar_one_or_none() is not None
+
     async def cancel_document(self, document_id: UUID, user_id: UUID, reason: str) -> bool:
         """Mark an unfinished document as cancelled; False when it is not cancellable."""
         result = await self.db.execute(

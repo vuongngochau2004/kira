@@ -32,14 +32,22 @@ class DocumentPages:
             raise DocumentNotFoundError(str(document_id))
         return document
 
+    async def _download(self, key: str) -> bytes:
+        # A cancelled document keeps its row but its stored objects are removed.
+        try:
+            return await self.storage.download(key)
+        except FileNotFoundError as exc:
+            raise DocumentNotFoundError(key) from exc
+
     async def list(self, document_id: UUID, user_id: UUID) -> list[dict]:
         """Every page with how its text was read (OCR, confidence, error); empty before parsing."""
         document = await self._document(document_id, user_id)
         if document.parser_version is None:
             return []
-        model = DocumentModel.from_json(
-            await self.storage.download(model_key(document.storage_path))
-        )
+        try:
+            model = DocumentModel.from_json(await self._download(model_key(document.storage_path)))
+        except DocumentNotFoundError:
+            return []
         return [asdict(page) for page in model.pages]
 
     async def render(self, document_id: UUID, user_id: UUID, page: int, zoom: float) -> bytes:
@@ -47,7 +55,7 @@ class DocumentPages:
         document = await self._document(document_id, user_id)
         if document.file_type.lower() != "pdf":
             raise PageNotAvailableError("only PDF documents have page images")
-        data = await self.storage.download(document.storage_path)
+        data = await self._download(document.storage_path)
         return await asyncio.to_thread(_render, data, page, zoom)
 
     async def original(self, document_id: UUID, user_id: UUID) -> StoredFile:
@@ -56,6 +64,6 @@ class DocumentPages:
         media_type, _ = mimetypes.guess_type(document.filename)
         return StoredFile(
             filename=document.filename,
-            data=await self.storage.download(document.storage_path),
+            data=await self._download(document.storage_path),
             media_type=media_type or "application/octet-stream",
         )

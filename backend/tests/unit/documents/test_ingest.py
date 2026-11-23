@@ -103,7 +103,9 @@ async def test_parse_stores_the_document_model_and_page_statistics() -> None:
     repository = FakeRepository()
     storage = FakeStorage({"u/doc.md": "# Tiếp nhận hồ sơ\n\nBộ phận một cửa tiếp nhận.".encode()})
 
-    result = await ParseDocument(repository, storage, NoOCR()).execute(DOC_ID, USER_ID)
+    result = await ParseDocument(repository, storage, NoOCR(), FakeVectorStore()).execute(
+        DOC_ID, USER_ID
+    )
 
     assert result.success
     model = DocumentModel.from_json(storage.objects[model_key("u/doc.md")])
@@ -116,13 +118,17 @@ async def test_parse_stores_the_document_model_and_page_statistics() -> None:
     assert repository.parse_result == (DOC_ID, 0, 0, model.version)
 
 
-async def test_parse_fails_a_document_without_text() -> None:
-    repository = FakeRepository()
+async def test_parse_fails_a_document_without_text_and_unindexes_it() -> None:
+    """A reprocessed document that now fails must not stay searchable with its old chunks."""
+    repository = FakeRepository(status=DocumentStatus.COMPLETED.value)
+    repository.rows = [{"index": 0}]
     storage = FakeStorage({"u/doc.md": b"   \n\n  "})
+    vectors = FakeVectorStore()
 
-    result = await ParseDocument(repository, storage, NoOCR()).execute(DOC_ID, USER_ID)
+    result = await ParseDocument(repository, storage, NoOCR(), vectors).execute(DOC_ID, USER_ID)
 
     assert not result.success
+    assert vectors.calls == ["delete"] and repository.rows == []
     assert repository.statuses[-1]["status"] == "failed"
     assert repository.statuses[-1]["error_message"] == ERR_NO_CONTENT
 
@@ -175,7 +181,7 @@ async def test_index_failure_removes_vectors_and_marks_the_document_failed() -> 
     ).execute(DOC_ID, USER_ID)
 
     assert not result.success and "TEI down" in (result.error or "")
-    assert vectors.calls == ["delete"]
+    assert vectors.calls == ["delete"] and repository.rows == []
     assert repository.statuses[-1]["status"] == "failed"
 
 
@@ -192,9 +198,30 @@ async def test_parse_failure_explains_pages_that_needed_ocr(monkeypatch) -> None
     repository = FakeRepository(file_type="pdf")
     storage = FakeStorage({"u/doc.md": b"%PDF"})
 
-    result = await ParseDocument(repository, storage, NoOCR()).execute(DOC_ID, USER_ID)
+    result = await ParseDocument(repository, storage, NoOCR(), FakeVectorStore()).execute(
+        DOC_ID, USER_ID
+    )
 
     assert not result.success
     message = repository.statuses[-1]["error_message"]
     assert message.startswith(ERR_NO_CONTENT)
     assert "2 page(s) need OCR" in message and "not configured" in message
+
+
+class BrokenStorage(FakeStorage):
+    async def upload(self, key: str, data: bytes, content_type: str = "") -> str:
+        raise RuntimeError("MinIO 500")
+
+
+async def test_a_storage_failure_after_parsing_fails_the_document_instead_of_leaving_it_processing() -> (
+    None
+):
+    repository = FakeRepository()
+    storage = BrokenStorage({"u/doc.md": "# Tiêu đề\n\nNội dung.".encode()})
+
+    result = await ParseDocument(repository, storage, NoOCR(), FakeVectorStore()).execute(
+        DOC_ID, USER_ID
+    )
+
+    assert not result.success and "MinIO 500" in (result.error or "")
+    assert repository.statuses[-1]["status"] == "failed"

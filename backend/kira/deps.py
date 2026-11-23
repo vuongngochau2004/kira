@@ -91,7 +91,12 @@ def upload_document_service(db: AsyncSession) -> UploadDocument:
 
 
 def parse_document_service(db: AsyncSession) -> ParseDocument:
-    return ParseDocument(repository=document_repository(db), storage=get_storage(), ocr=get_ocr())
+    return ParseDocument(
+        repository=document_repository(db),
+        storage=get_storage(),
+        ocr=get_ocr(),
+        vector_store=get_vector_store(),
+    )
 
 
 def index_document_service(db: AsyncSession) -> IndexDocument:

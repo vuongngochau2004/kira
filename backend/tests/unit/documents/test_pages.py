@@ -32,6 +32,8 @@ class FakeStorage:
         self.objects = objects
 
     async def download(self, key: str) -> bytes:
+        if key not in self.objects:
+            raise FileNotFoundError(key)
         return self.objects[key]
 
 
@@ -104,3 +106,13 @@ async def test_original_returns_the_upload_with_its_name_and_type() -> None:
         b"%PDF",
         "application/pdf",
     )
+
+
+async def test_a_cancelled_document_without_stored_objects_is_not_found_not_an_error() -> None:
+    pages = DocumentPages(FakeRepository(_document()), FakeStorage({}))
+
+    assert await pages.list(DOC, USER) == []
+    with pytest.raises(DocumentNotFoundError):
+        await pages.original(DOC, USER)
+    with pytest.raises(DocumentNotFoundError):
+        await pages.render(DOC, USER, 1, zoom=1.0)

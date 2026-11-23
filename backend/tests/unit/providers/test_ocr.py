@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from kira.providers.ocr import OCRLine, PaddleOCR, parse_ocr_response
+from kira.providers.ocr import OCRLine, OCRPage, PaddleOCR, parse_ocr_response
 
 
 def test_parse_ocr_response_reads_quadrilateral_boxes_and_scores() -> None:
@@ -15,25 +15,25 @@ def test_parse_ocr_response_reads_quadrilateral_boxes_and_scores() -> None:
         ]
     }
 
-    lines, confidence = parse_ocr_response(data)
+    page = parse_ocr_response(data)
 
-    assert lines == [
+    assert page.positioned and page.lines == [
         OCRLine(text="QUYẾT ĐỊNH", box=(10.0, 20.0, 110.0, 50.0), score=0.9),
         OCRLine(text="Điều 1.", box=(10.0, 60.0, 80.0, 90.0), score=0.7),
     ]
-    assert confidence == pytest.approx(0.8)
+    assert page.confidence == pytest.approx(0.8)
 
 
 def test_parse_ocr_response_without_boxes_stacks_plain_text_lines() -> None:
-    lines, confidence = parse_ocr_response({"text": "Dòng một\nDòng hai", "confidence": 0.6})
+    page = parse_ocr_response({"text": "Dòng một\nDòng hai", "confidence": 0.6})
 
-    assert [line.text for line in lines] == ["Dòng một", "Dòng hai"]
-    assert lines[0].box[1] < lines[1].box[1]
-    assert confidence == 0.6
+    assert [line.text for line in page.lines] == ["Dòng một", "Dòng hai"]
+    assert page.lines[0].box[1] < page.lines[1].box[1]  # reading order only
+    assert page.confidence == 0.6 and not page.positioned
 
 
 def test_parse_ocr_response_of_a_blank_page_is_empty() -> None:
-    assert parse_ocr_response({"lines": []}) == ([], 0.0)
+    assert parse_ocr_response({"lines": []}) == OCRPage([], 0.0)
 
 
 async def test_recognize_retries_server_errors_then_returns_lines() -> None:

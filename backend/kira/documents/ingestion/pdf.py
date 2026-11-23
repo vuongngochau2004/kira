@@ -103,7 +103,10 @@ async def _ocr_blocks(
     image = page.get_pixmap(matrix=pymupdf.Matrix(OCR_ZOOM, OCR_ZOOM)).tobytes("png")
     result = await ocr.recognize(image)
     lines = [TextLine(text=line.text, box=line.box) for line in result.lines]
-    return blocks_from_lines(lines, page=number, scale=OCR_ZOOM), result
+    blocks = blocks_from_lines(lines, page=number, scale=OCR_ZOOM)
+    if not result.positioned:  # plain-text OCR: no highlight, no header/footer guess
+        blocks = [replace(block, bbox=None) for block in blocks]
+    return blocks, result
 
 
 def _is_scan(page: pymupdf.Page) -> bool:

@@ -379,7 +379,7 @@ trích dẫn · 6 eval và vận hành on-prem · 7 quét dọn và review.
 | 4. Workflow trả lời | Xong | Đã chạy thật với LLM tự host (xem bên dưới) |
 | 5. Frontend trích dẫn | Xong | Kiểm tra toạ độ tô sáng trên PDF thật (xem bên dưới) |
 | 6. Eval và vận hành on-prem | Xong | Baseline đầu tiên (xem bên dưới) |
-| 7. Quét dọn và review | **Tiếp theo** | |
+| 7. Quét dọn và review | Xong | Xem bên dưới |
 
 **Kết quả chạy thật giai đoạn 2** (API → Celery `documents.parse` → `documents.index` → TEI thật → Qdrant + Postgres):
 
@@ -467,6 +467,29 @@ rerank và vLLM cạnh app trên một máy GPU (OCR vẫn là server riêng, c�
 mạng nội bộ mà không có trong `EGRESS_ALLOWED_HOSTS` (`kira/core/egress.py`). Gateway `dutai.io.vn` hiện tại
 cần được khai báo ở biến này khi chạy production. Compose đã được kiểm tra bằng `docker compose config`, chưa
 chạy thật trên máy GPU.
+
+**Giai đoạn 7 (quét dọn và review)**:
+
+- Backend giảm từ khoảng 7.970 xuống 6.500 dòng, không còn file nào vượt 400 dòng. Feature `documents/` được làm
+  phẳng: repository chỉ còn một class, service nhận tham số trực tiếp và báo lỗi bằng exception, bỏ
+  `queries.py` và các DTO. Bỏ `db/queries.py`, các hằng số và dependency auth không dùng, các endpoint
+  readiness giả và 3 dependency dev. Gọi MinIO giờ chạy trong thread thay vì chặn event loop.
+- Frontend: bỏ 8 component UI, `authAPI`, các type/reducer chết và 8 package không dùng; bỏ `<style jsx>`.
+- Review (`/code-review`) tìm ra 10 vấn đề, đã sửa 9:
+  - Với DOCX, mọi nội dung sau "Nơi nhận" bị bỏ khỏi index.
+  - Lỗi MinIO hoặc DB giữa các bước làm tài liệu kẹt ở "đang xử lý".
+  - Trích dẫn dạng `[1, 3]` không bấm được khi đang stream.
+  - Bấm "Xử lý lại" hai lần chạy hai pipeline song song (giờ dùng một UPDATE có điều kiện).
+  - Xem trang hoặc tải file của tài liệu đã hủy trả 500.
+  - Tài liệu xử lý lại thất bại vẫn được tìm kiếm.
+  - Id task index không được lưu nên hủy không dừng được.
+  - Cấu hình retry của Celery không bao giờ có tác dụng (đã bỏ).
+  - OCR không có toạ độ thì tô sáng sai chỗ.
+  - Ngoài ra còn sửa: id sai định dạng gây 500, tên file tiếng Việt làm hỏng header tải file.
+- Không sửa: review chỉ ra baseline migration bị sửa tại chỗ. Đây là quyết định đã chốt (reset DB dev, Q1);
+  DB nào migrate trước nhánh này phải reset.
+- Còn nợ: `app/uploads/page.tsx` (877 dòng), `ChatView.tsx` (717), `use-chat.ts` (635) vượt 400 dòng; nên tách khi
+  có thể kiểm tra giao diện trên trình duyệt.
 
 - **Dữ liệu dev**: user `tester@example.org`, 3 tài liệu trên, đã index theo layout hybrid; hạ tầng (Postgres,
   Qdrant 1.19, MinIO, Redis) đang chạy, backend và worker đã tắt.

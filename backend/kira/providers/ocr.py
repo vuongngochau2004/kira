@@ -27,10 +27,15 @@ class OCRLine:
 
 @dataclass(frozen=True)
 class OCRPage:
-    """All lines recognised on one page image and their mean confidence."""
+    """All lines recognised on one page image and their mean confidence.
+
+    ``positioned`` is False when the server returned plain text: the line boxes then only encode
+    reading order and must not be used as positions on the page.
+    """
 
     lines: list[OCRLine]
     confidence: float
+    positioned: bool = True
 
 
 def _box_from_points(points: list[list[float]]) -> BBox:
@@ -39,7 +44,7 @@ def _box_from_points(points: list[list[float]]) -> BBox:
     return (min(xs), min(ys), max(xs), max(ys))
 
 
-def parse_ocr_response(data: dict[str, Any]) -> tuple[list[OCRLine], float]:
+def parse_ocr_response(data: dict[str, Any]) -> OCRPage:
     """Read ``{"lines": [{text, box, score}]}``, falling back to a plain ``{"text": ...}``."""
     lines = [
         OCRLine(
@@ -51,7 +56,7 @@ def parse_ocr_response(data: dict[str, Any]) -> tuple[list[OCRLine], float]:
         if isinstance(item, dict) and str(item.get("text", "")).strip() and item.get("box")
     ]
     if lines:
-        return lines, sum(line.score for line in lines) / len(lines)
+        return OCRPage(lines, sum(line.score for line in lines) / len(lines))
 
     texts = [text.strip() for text in str(data.get("text") or "").splitlines() if text.strip()]
     stacked = [
@@ -61,7 +66,8 @@ def parse_ocr_response(data: dict[str, Any]) -> tuple[list[OCRLine], float]:
         )
         for index, text in enumerate(texts)
     ]
-    return stacked, float(data.get("confidence") or (1.0 if stacked else 0.0))
+    confidence = float(data.get("confidence") or (1.0 if stacked else 0.0))
+    return OCRPage(stacked, confidence, positioned=not stacked)
 
 
 class PaddleOCR:
@@ -98,8 +104,7 @@ class PaddleOCR:
                 try:
                     response = await client.post(f"{self._base_url}/ocr", files=files, data=data)
                     response.raise_for_status()
-                    lines, confidence = parse_ocr_response(response.json() or {})
-                    return OCRPage(lines=lines, confidence=confidence)
+                    return parse_ocr_response(response.json() or {})
                 except httpx.HTTPStatusError as exc:
                     status = exc.response.status_code
                     if 400 <= status < 500 and status != 429:

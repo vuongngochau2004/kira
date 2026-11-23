@@ -19,5 +19,6 @@ describe('document status labels', () => {
     expect(canReprocess({ status: 'failed' })).toBe(true)
     expect(canReprocess({ status: 'completed' })).toBe(true)
     expect(canReprocess({ status: 'processing' })).toBe(false)
+    expect(canReprocess({ status: 'cancelled' })).toBe(false)
   })
 })

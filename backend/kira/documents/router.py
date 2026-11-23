@@ -34,7 +34,6 @@ MAX_UPLOAD_FILE_BYTES = 20 * 1024 * 1024
 MAX_UPLOAD_FILES = 10
 UPLOAD_READ_CHUNK_BYTES = 1024 * 1024
 limit_document_upload = limit_user_requests("document-upload", maximum=20, window_seconds=3600)
-_BUSY = (DocumentStatus.UPLOADING.value, DocumentStatus.PROCESSING.value)
 
 
 def _not_found() -> HTTPException:
@@ -82,12 +81,16 @@ async def _enqueue_or_503(
     user_id: uuid.UUID,
     db: AsyncSession,
 ) -> str:
-    """Queue a task and record its id; a broker failure becomes 503."""
+    """Queue a task and record its id. A broker failure fails the document and becomes 503."""
+    repository = document_repository(db)
     try:
         task_id = enqueue(document_id, user_id)
-        await document_repository(db).update_document_processing_task(document_id, task_id)
+        await repository.update_document_processing_task(document_id, task_id)
     except Exception as exc:
         logger.exception("Failed to enqueue a task for document {}", document_id)
+        await repository.update_document_status(
+            document_id, DocumentStatus.FAILED.value, error_message="Could not queue processing"
+        )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Failed to enqueue document processing task",
@@ -95,16 +98,28 @@ async def _enqueue_or_503(
     return task_id
 
 
-async def _idle_document(document_id: uuid.UUID, user: User, db: AsyncSession) -> Document:
-    """The user's document, unless it is being processed right now (409)."""
-    document = await document_repository(db).get_document(document_id, user.id)
+async def _restart(
+    document_id: uuid.UUID,
+    user: User,
+    db: AsyncSession,
+    stage: str,
+    enqueue: Callable[[uuid.UUID, uuid.UUID], str],
+) -> str:
+    """Run a stage again: 404 for a missing document, 409 when it is busy or cannot run it."""
+    repository = document_repository(db)
+    document = await repository.get_document(document_id, user.id)
     if document is None:
         raise _not_found()
-    if document.status in _BUSY:
+    if stage == "indexing" and document.parser_version is None:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="Document is being processed"
+            status_code=status.HTTP_409_CONFLICT, detail="Document was never parsed"
         )
-    return document
+    if not await repository.claim_for_processing(document_id, user.id, stage):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Document is being processed or was cancelled",
+        )
+    return await _enqueue_or_503(enqueue, document_id, user.id, db)
 
 
 # ----- Upload -------------------------------------------------------------------------------
@@ -298,8 +313,7 @@ async def trigger_processing(
     db: AsyncSession = Depends(get_session),
 ) -> dict:
     """Parse and index the document again (e.g. after OCR became available)."""
-    document = await _idle_document(document_id, current_user, db)
-    task_id = await _enqueue_or_503(_enqueue_parse, document.id, current_user.id, db)
+    task_id = await _restart(document_id, current_user, db, "parsing", _enqueue_parse)
     return {"message": "Processing triggered", "processing_task_id": task_id}
 
 
@@ -310,12 +324,7 @@ async def trigger_reindex(
     db: AsyncSession = Depends(get_session),
 ) -> dict:
     """Chunk and embed again from the stored document model, without parsing or OCR."""
-    document = await _idle_document(document_id, current_user, db)
-    if document.parser_version is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="Document was never parsed"
-        )
-    task_id = await _enqueue_or_503(_enqueue_index, document.id, current_user.id, db)
+    task_id = await _restart(document_id, current_user, db, "indexing", _enqueue_index)
     return {"message": "Re-indexing triggered", "processing_task_id": task_id}
 
 

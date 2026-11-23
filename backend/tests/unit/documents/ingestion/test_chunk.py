@@ -136,3 +136,25 @@ def test_the_distribution_list_and_signature_block_are_not_chunked() -> None:
         "QUY ĐỊNH\nPhụ lục kèm theo quyết định.",
     ]
     assert all(box["page"] == 1 for box in chunks[0].boxes) and len(chunks[0].boxes) == 2
+
+
+def test_without_pages_the_signature_block_ends_at_the_next_heading() -> None:
+    """DOCX puts every block on page 1: skipping "the rest of the page" would drop the attachment."""
+    model = _model(
+        [
+            _b(0, 1, BlockKind.PARAGRAPH, "Quyết định có hiệu lực kể từ ngày ký."),
+            _b(1, 1, BlockKind.PARAGRAPH, "Nơi nhận:"),
+            _b(2, 1, BlockKind.LIST_ITEM, "- Lưu: VT."),
+            _b(3, 1, BlockKind.HEADING, "QUY ĐỊNH", 1),
+            _b(4, 1, BlockKind.HEADING, "Điều 1. Phạm vi", 4),
+            _b(5, 1, BlockKind.PARAGRAPH, "Áp dụng cho các đơn vị."),
+        ],
+        paginated=False,
+    )
+
+    texts = [c.text for c in chunk_document(model, title="t.docx", max_tokens=200)]
+
+    assert texts == [
+        "Quyết định có hiệu lực kể từ ngày ký.",
+        "Điều 1. Phạm vi\nÁp dụng cho các đơn vị.",
+    ]

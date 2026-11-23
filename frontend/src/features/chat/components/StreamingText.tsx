@@ -14,14 +14,24 @@ interface StreamingTextProps {
   onCitationClick?: (index: number, source: SourceChunk) => void
 }
 
-const CITATION_MARKER = /\[(\d+)\]/g
+/** `[1]` or `[1, 3]`, as `chat/citations.py` MARKER accepts them. */
+const CITATION_MARKER = /\[(\d+(?:\s*,\s*\d+)*)\]/g
 
-/** `[n]` becomes a link to the cited source with that number; markers without a source are dropped. */
+/**
+ * Every `[n]` (also inside `[1, 3]`) becomes a link to the cited source with that number;
+ * numbers without a source are dropped. The live answer is raw LLM text, so this mirrors the
+ * backend's check of the saved answer.
+ */
 export const linkCitations = (content: string, sources?: SourceChunk[]): string => {
   if (!content) return ''
   const numbers = new Set((sources ?? []).map((source) => source.number))
-  return content.replace(CITATION_MARKER, (_match, n: string) =>
-    numbers.has(Number(n)) ? `[${n}](#source-${n})` : ''
+  return content.replace(CITATION_MARKER, (_match, list: string) =>
+    list
+      .split(',')
+      .map((n) => n.trim())
+      .filter((n) => numbers.has(Number(n)))
+      .map((n) => `[${n}](#source-${n})`)
+      .join('')
   )
 }
 

@@ -16,5 +16,6 @@ export function pageSummary(doc: Pick<Document, 'page_count' | 'ocr_page_count'>
 }
 
 export function canReprocess(doc: Pick<Document, 'status'>): boolean {
-  return doc.status === 'completed' || doc.status === 'failed' || doc.status === 'cancelled'
+  // A cancelled document's file was deleted, so there is nothing left to process.
+  return doc.status === 'completed' || doc.status === 'failed'
 }

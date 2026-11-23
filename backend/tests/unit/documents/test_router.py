@@ -54,6 +54,19 @@ class FakeRepository:
     async def update_document_processing_task(self, document_id: uuid.UUID, task_id: str) -> None:
         self.task_ids.append(task_id)
 
+    async def claim_for_processing(
+        self, document_id: uuid.UUID, user_id: uuid.UUID, stage: str
+    ) -> bool:
+        if self.document.status in ("uploading", "processing", "cancelled"):
+            return False
+        self.document.status = "processing"
+        return True
+
+    async def update_document_status(
+        self, document_id: uuid.UUID, status: str, **kwargs: Any
+    ) -> None:
+        self.document.status = status
+
 
 def _client(monkeypatch, document: Any = None) -> tuple[TestClient, FakeRepository]:
     repository = FakeRepository(document)
@@ -118,6 +131,9 @@ def test_process_queues_parsing_unless_the_document_is_busy(monkeypatch) -> None
     response = client.post(f"/documents/{DOC}/process")
     assert response.json()["processing_task_id"] == "task-parse"
     assert repository.task_ids == ["task-parse"]
+    # A second click before the worker starts finds the document claimed.
+    assert client.post(f"/documents/{DOC}/process").status_code == 409
+    assert repository.task_ids == ["task-parse"]
 
     client, _ = _client(monkeypatch, SimpleNamespace(id=DOC, status="uploading"))
     assert client.post(f"/documents/{DOC}/process").status_code == 409
@@ -161,3 +177,16 @@ def test_cancel_and_delete_map_service_errors(monkeypatch) -> None:
     monkeypatch.setattr(documents_router, "cancel_document_service", lambda db: cancel)
     body = client.post(f"/documents/{DOC}/cancel").json()
     assert body["status"] == "cancelled" and body["cleanup_errors"] == {"minio": "timeout"}
+
+
+def test_a_broker_failure_fails_the_document_instead_of_leaving_it_processing(monkeypatch) -> None:
+    document = SimpleNamespace(id=DOC, status="completed")
+    client, repository = _client(monkeypatch, document)
+
+    def broken(document_id: uuid.UUID, user_id: uuid.UUID) -> str:
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr(documents_router, "_enqueue_parse", broken)
+
+    assert client.post(f"/documents/{DOC}/process").status_code == 503
+    assert document.status == "failed" and repository.task_ids == []
