@@ -3,6 +3,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kira.auth.dependencies import get_current_user
@@ -14,6 +15,7 @@ from kira.chat.repository import (
     list_conversations,
 )
 from kira.chat.schemas import ChatStreamRequest, ConversationCreate
+from kira.chat.sse import stream_chat_events
 from kira.constants import (
     DEFAULT_CONVERSATION_LIMIT,
     DEFAULT_OFFSET,
@@ -22,6 +24,7 @@ from kira.constants import (
 from kira.db.models import User
 from kira.db.queries import soft_delete_conversation
 from kira.db.session import get_session
+from kira.deps import answer_service
 
 router = APIRouter()
 limit_chat_request = limit_user_requests("chat", maximum=60, window_seconds=60)
@@ -31,12 +34,29 @@ limit_chat_request = limit_user_requests("chat", maximum=60, window_seconds=60)
 async def chat_stream(
     request: ChatStreamRequest,
     current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
     _: None = Depends(limit_chat_request),
 ):
-    """Stream an answer over SSE. The answer workflow is being rebuilt (see docs/rebuild)."""
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="The answer workflow is being rebuilt",
+    """Answer one question over SSE (event types in ``chat/sse.py``)."""
+    conversation_id = None
+    if request.conversation_id:
+        conversation = await get_conversation(
+            conversation_id=uuid.UUID(request.conversation_id), user_id=current_user.id, db=db
+        )
+        if not conversation:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=ERR_CONVERSATION_NOT_FOUND
+            )
+        conversation_id = conversation.id
+
+    return StreamingResponse(
+        stream_chat_events(request.message, current_user.id, conversation_id, db, answer_service()),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

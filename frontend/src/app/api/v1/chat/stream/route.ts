@@ -24,14 +24,8 @@ export async function POST(req: NextRequest) {
       })
     }
 
-    // Build URL with query params for backward compatibility
-    const url = new URL(`${BACKEND_URL}/api/v1/chat/stream`)
-    if (conversation_id) {
-      url.searchParams.set('conversation_id', conversation_id)
-    }
-
     // Forward request to backend with streaming
-    const response = await fetch(url.toString(), {
+    const response = await fetch(`${BACKEND_URL}/api/v1/chat/stream`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

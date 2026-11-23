@@ -17,8 +17,7 @@ export {
   ensureFlatSources,
   type StreamingState,
   type MessageState,
-  type RoutingInfo,
-  type RetrievalStage,
   type SourceChunk,
   type RawCitationItem,
+  type NormalizedCitationItem,
 } from '@/features/chat/streaming/streaming-state-builder'

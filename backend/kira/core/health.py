@@ -5,6 +5,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+import httpx
 from loguru import logger
 
 from kira.config import settings
@@ -97,6 +98,17 @@ async def _check_tei(base_url: str, kind: str) -> str:
     return "HTTP 200"
 
 
+async def _check_llm() -> str:
+    """The OpenAI-compatible server lists its models at ``{base}/models``."""
+    headers = {"Authorization": f"Bearer {settings.llm_api_key}"} if settings.llm_api_key else {}
+    timeout = max(0.1, settings.service_health_timeout_seconds - 0.5)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.get(f"{settings.llm_base_url.rstrip('/')}/models", headers=headers)
+    if response.status_code != 200:
+        raise RuntimeError(f"HTTP {response.status_code}")
+    return settings.llm_model or "reachable"
+
+
 async def log_startup_service_health() -> list[ServiceHealth]:
     """Run non-database checks concurrently and emit their Loguru status report."""
     dependency_checks = await asyncio.gather(
@@ -106,6 +118,7 @@ async def log_startup_service_health() -> list[ServiceHealth]:
         _check_service("Celery worker", _check_celery_worker),
         _check_service("TEI embedding", lambda: _check_tei(settings.tei_base_url, "embedding")),
         _check_service("TEI reranker", lambda: _check_tei(settings.tei_rerank_url, "rerank")),
+        _check_service("LLM", _check_llm),
         _check_service("PaddleOCR", _check_ocr),
     )
     checks = [ServiceHealth("PostgreSQL", "UP", "schema initialized"), *dependency_checks]

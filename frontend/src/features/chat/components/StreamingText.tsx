@@ -14,11 +14,15 @@ interface StreamingTextProps {
   onCitationClick?: (index: number, source: SourceChunk) => void
 }
 
-// Preprocess content for citation links
-const preprocessContent = (content: string) => {
+const CITATION_MARKER = /\[(\d+)\]/g
+
+/** `[n]` becomes a link to the cited source with that number; markers without a source are dropped. */
+export const linkCitations = (content: string, sources?: SourceChunk[]): string => {
   if (!content) return ''
-  // No preprocessing: citations are displayed via SourceCitation list below message
-  return content
+  const numbers = new Set((sources ?? []).map((source) => source.number))
+  return content.replace(CITATION_MARKER, (_match, n: string) =>
+    numbers.has(Number(n)) ? `[${n}](#source-${n})` : ''
+  )
 }
 
 // Streaming component: plain text with smooth cursor animation
@@ -79,8 +83,9 @@ const StaticContent = memo(({ content, sources, onCitationClick }: {
       h3: ({ children }) => <h3 className="text-lg font-semibold mt-4 mb-2 text-foreground">{children}</h3>,
       a: ({ href, children }) => {
         if (href && href.startsWith('#source-')) {
-          const citationIndex = parseInt(href.replace('#source-', ''), 10) - 1
-          if (sources && sources.length > citationIndex && onCitationClick) {
+          const number = parseInt(href.replace('#source-', ''), 10)
+          const citationIndex = sources?.findIndex((source) => source.number === number) ?? -1
+          if (sources && citationIndex >= 0 && onCitationClick) {
             return (
               <button
                 type="button"
@@ -127,7 +132,7 @@ const StaticContent = memo(({ content, sources, onCitationClick }: {
       }
     }}
   >
-    {preprocessContent(content)}
+    {linkCitations(content, sources)}
   </ReactMarkdown>
 ))
 StaticContent.displayName = 'StaticContent'

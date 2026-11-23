@@ -8,11 +8,12 @@ vi.mock('@/components/common/KiraLogo', () => ({ KIRAWelcome: () => <div>Welcome
 const baseMessage: Message = {
   id: 'answer-1',
   role: 'assistant',
-  content: 'Answer [source:chunk-2]',
+  content: 'Answer [1]',
   timestamp: new Date('2026-11-18T00:00:00Z'),
   sources: [{
     id: 'chunk-2',
     chunk_id: 'chunk-2',
+    number: 1,
     title: 'report.pdf',
     content: 'Evidence',
     score: 0.9,
@@ -27,17 +28,23 @@ describe('ChatView sources', () => {
   it('opens the selected final citation in the single source store', () => {
     render(<ChatView messages={[baseMessage]} isLoading={false} onSendMessage={vi.fn()} onClearChat={vi.fn()} isNewChat={false} activeConversationId="conversation-1" />)
 
-    fireEvent.click(screen.getByRole('button', { name: /chunk-2/ }))
+    fireEvent.click(screen.getByRole('button', { name: '1' }))
     const sourceState = useSourcesStore.getState()
     expect(sourceState.isOpen).toBe(true)
     expect(sourceState.activeSourceId).toBe('chunk-2')
     expect(sourceState.sources[0].page).toBe(3)
   })
 
-  it('does not expose provisional sources', () => {
-    render(<ChatView messages={[{ ...baseMessage, provisional: true }]} isLoading={false} onSendMessage={vi.fn()} onClearChat={vi.fn()} isNewChat={false} activeConversationId="conversation-1" />)
+  it('drops markers that point to no source', () => {
+    render(<ChatView messages={[{ ...baseMessage, content: 'Answer [1] [7]' }]} isLoading={false} onSendMessage={vi.fn()} onClearChat={vi.fn()} isNewChat={false} activeConversationId="conversation-1" />)
+    expect(screen.queryByRole('button', { name: '7' })).toBeNull()
+    expect(screen.getByRole('button', { name: '1' })).toBeTruthy()
+  })
 
-    expect(screen.queryByRole('button', { name: /chunk-2/ })).toBeNull()
+  it('does not expose sources of an answer that is still streaming', () => {
+    render(<ChatView messages={[{ ...baseMessage, isStreaming: true }]} isLoading={false} onSendMessage={vi.fn()} onClearChat={vi.fn()} isNewChat={false} activeConversationId="conversation-1" />)
+
+    expect(screen.queryByRole('button', { name: '1' })).toBeNull()
     expect(useSourcesStore.getState().sources).toHaveLength(0)
   })
 })

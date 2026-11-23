@@ -1,59 +1,19 @@
-/** Chat API: SSE streaming client, chat completions and conversations. */
+/** Chat API: SSE streaming client and conversations. */
 import { API_BASE, ApiError, fetchAPI } from '@/lib/api/http'
 import { z } from 'zod'
 
-export interface ChatResponse {
-  answer: string
-  model: string
-  provider: string
-  conversation_id?: string
-}
-
+/** Event types of `POST /api/v1/chat/stream` (backend `chat/sse.py`) */
 export interface SSEChunk {
-  type: 'routing' | 'retrieval' | 'content' | 'content_replace' | 'thinking' | 'status' | 'metadata' | 'done' | 'error'
+  type: 'status' | 'token' | 'citations' | 'done' | 'error'
   data: unknown
 }
 
 const sseChunkSchema = z.object({
-  type: z.enum(['routing', 'retrieval', 'content', 'content_replace', 'thinking', 'status', 'metadata', 'done', 'error']),
+  type: z.enum(['status', 'token', 'citations', 'done', 'error']),
   data: z.unknown().optional(),
 })
 
-const answerChunkSchema = z.object({
-  text: z.string(),
-  provisional: z.boolean().optional(),
-  attempt: z.number().int().positive().optional(),
-})
-
-export interface RoutingData {
-  router: string
-  intent?: string
-  confidence?: number
-}
-
-export interface RetrievalData {
-  iteration: number
-  strategy: string
-  chunks_retrieved?: number  // New field name
-  unique_documents?: number  // New field
-  top_documents?: string[]   // New field
-  docs_retrieved?: number   // Deprecated: legacy field name
-}
-
-export interface ContentData {
-  text: string
-}
-
-export interface MetadataData {
-  citations?: Array<Record<string, unknown>>
-  attachments?: Array<Record<string, unknown>>
-  conversation_id?: string
-  message_id?: string
-}
-
-export interface ErrorData {
-  error: string
-}
+const tokenChunkSchema = z.object({ text: z.string() })
 
 // ==================== SSE Streaming Client ====================
 
@@ -131,9 +91,7 @@ export class SSEClient {
             try {
               const parsed = sseChunkSchema.safeParse(JSON.parse(match[1]))
               if (!parsed.success) continue
-              if (parsed.data.type === 'content' || parsed.data.type === 'content_replace') {
-                if (!answerChunkSchema.safeParse(parsed.data.data).success) continue
-              }
+              if (parsed.data.type === 'token' && !tokenChunkSchema.safeParse(parsed.data.data).success) continue
               yield { type: parsed.data.type, data: parsed.data.data }
             } catch {
               // Ignore parse errors
@@ -170,16 +128,6 @@ export class SSEClient {
 
 /** Chat API */
 export const chatAPI = {
-  sendMessage: async (message: string, conversationId?: string): Promise<ChatResponse> => {
-    return fetchAPI<ChatResponse>('/api/v1/chat/', {
-      method: 'POST',
-      body: JSON.stringify({
-        message,
-        conversation_id: conversationId,
-      }),
-    })
-  },
-
   /**
    * Stream chat response with SSE
    * Returns an async generator that yields chunks

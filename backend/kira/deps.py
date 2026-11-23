@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.auth.security import hash_password, verify_password
 from kira.auth.service import IdentityService
+from kira.chat.answer import AnswerQuestion
 from kira.config import settings
 from kira.documents.cancel import CancelDocument
 from kira.documents.delete import DeleteDocument
@@ -19,6 +20,7 @@ from kira.documents.ingest import IndexDocument, ParseDocument
 from kira.documents.repository import DocumentRepository
 from kira.documents.upload import UploadDocument
 from kira.providers.embedding import TEIEmbedding
+from kira.providers.llm import LLMClient
 from kira.providers.ocr import PaddleOCR
 from kira.providers.rerank import TEIReranker
 from kira.providers.storage import MinioStorage
@@ -54,6 +56,11 @@ def get_ocr() -> PaddleOCR:
 @cache
 def get_reranker() -> TEIReranker:
     return TEIReranker()
+
+
+@cache
+def get_llm() -> LLMClient:
+    return LLMClient()
 
 
 # ---------------------------------------------------------------------------
@@ -122,5 +129,24 @@ def cancel_document_service(db: AsyncSession) -> CancelDocument:
 @cache
 def search_service() -> SearchDocuments:
     return SearchDocuments(
-        embedding=get_embedding(), vector_store=get_vector_store(), reranker=get_reranker()
+        embedding=get_embedding(),
+        vector_store=get_vector_store(),
+        reranker=get_reranker(),
+        rerank_top=settings.search_rerank_top,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Chat
+# ---------------------------------------------------------------------------
+
+
+@cache
+def answer_service() -> AnswerQuestion:
+    return AnswerQuestion(
+        search=search_service(),
+        llm=get_llm(),
+        min_score=settings.answer_min_score,
+        max_sources=settings.answer_max_sources,
+        max_tokens=settings.answer_max_tokens,
     )

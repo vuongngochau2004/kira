@@ -33,17 +33,19 @@ describe('conversationsAPI.list', () => {
 })
 
 describe('chatAPI.streamMessage', () => {
-  it('parses provisional and replacement events and skips malformed content', async () => {
+  it('parses status, token, citations and done events and skips malformed tokens', async () => {
     const body = [
-      { type: 'content', data: { text: 'Draft', provisional: true, attempt: 1 } },
-      { type: 'content_replace', data: { text: 'Final', provisional: false } },
-      { type: 'content_replace', data: { text: 42 } },
-      { type: 'done' },
+      { type: 'status', data: { stage: 'searching' } },
+      { type: 'token', data: { text: 'Ba ngày [1].' } },
+      { type: 'token', data: { text: 42 } },
+      { type: 'legacy_event', data: {} },
+      { type: 'citations', data: { citations: [{ number: 1, filename: 'quy-che.pdf' }] } },
+      { type: 'done', data: { conversation_id: 'c1', message_id: 'm1' } },
     ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join('')
     mockFetch(new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }))
 
     const events: SSEChunk[] = []
     for await (const event of chatAPI.streamMessage('Question')) events.push(event)
-    expect(events.map((event) => event.type)).toEqual(['content', 'content_replace', 'done'])
+    expect(events.map((event) => event.type)).toEqual(['status', 'token', 'citations', 'done'])
   })
 })

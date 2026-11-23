@@ -64,10 +64,11 @@ describe('useChat first conversation', () => {
       }],
     }))
     vi.mocked(chatAPI.streamMessage).mockImplementation(async function* () {
-      yield { type: 'content', data: { text: 'Draft', provisional: true, attempt: 1 } }
-      yield { type: 'content_replace', data: { text: 'Final', provisional: false } }
-      yield { type: 'metadata', data: { citations: [] } }
-      yield { type: 'done', data: undefined }
+      yield { type: 'status' as const, data: { stage: 'generating' } }
+      yield { type: 'token' as const, data: { text: 'Fi' } }
+      yield { type: 'token' as const, data: { text: 'nal' } }
+      yield { type: 'citations' as const, data: { citations: [] } }
+      yield { type: 'done' as const, data: { conversation_id: 'conversation-1', message_id: 'm1' } }
     })
 
     const { result } = renderHook(() => useChat())
@@ -84,7 +85,7 @@ describe('useChat first conversation', () => {
     await waitFor(() => expect(conversationsAPI.get).toHaveBeenCalledWith('conversation-1'))
   })
 
-  it('marks the stopped prompt and preview as unsaved before metadata', async () => {
+  it('marks a stopped prompt and partial answer as unsaved before done', async () => {
     const conversation = {
       id: 'conversation-1', user_id: 'user-1', title: null, source: 'web',
       status: 'active', created_at: '', updated_at: '', messages: [],
@@ -93,7 +94,7 @@ describe('useChat first conversation', () => {
     vi.mocked(conversationsAPI.get).mockResolvedValue(conversation)
     vi.mocked(chatAPI.streamMessage).mockImplementation((_message, _conversationId, signal) => (
       async function* () {
-        yield { type: 'content' as const, data: { text: 'Draft', provisional: true, attempt: 1 } }
+        yield { type: 'token' as const, data: { text: 'Draft' } }
         await new Promise<void>((resolve) => {
           if (signal?.aborted) resolve()
           else signal?.addEventListener('abort', () => resolve(), { once: true })
@@ -110,7 +111,7 @@ describe('useChat first conversation', () => {
     await waitFor(() => expect(result.current.messages.find((message) => message.role === 'assistant')?.streamingState).toBe('stopped'))
     expect(result.current.messages.find((message) => message.role === 'user')?.unsaved).toBe(true)
     expect(result.current.messages.find((message) => message.role === 'assistant')).toMatchObject({
-      content: 'Draft', provisional: true,
+      content: 'Draft', streamingState: 'stopped', sources: undefined,
     })
   })
 })

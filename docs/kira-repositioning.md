@@ -232,6 +232,9 @@ chạy lại `index`. Cả hai idempotent và dừng khi người dùng huỷ t�
 
 ### 4.4 Đường hỏi đáp: một workflow, không có "agent"
 
+> **Đã triển khai ở giai đoạn 4** (`backend/kira/chat/answer.py`, `citations.py`, `sse.py`). Khác bản đề xuất: chưa
+> mở rộng sang section cha (chunk đã gần trùng section); LLM được gọi với thinking tắt.
+
 ```text
 1. (nếu có lịch sử hội thoại) viết lại câu hỏi thành câu độc lập    LLM #1, ngắn, không stream
 2. hybrid search (top 40) -> rerank (top 8) -> mở rộng sang section cha
@@ -361,8 +364,9 @@ trích dẫn · 6 eval và vận hành on-prem · 7 quét dọn và review.
 | 1. Đập | Xong (`c1201fb`) | 308 file bị xóa; `POST /chat/stream` trả 501 |
 | 2. Ingestion có cấu trúc | Xong (`510c9d5`) | Đã chạy thật end-to-end (xem bên dưới) |
 | 3. Hybrid search | Xong | Đã chạy thật (xem bên dưới) |
-| 4. Workflow trả lời | **Tiếp theo** | |
-| 5–7 | Chưa làm | |
+| 4. Workflow trả lời | Xong | Đã chạy thật với LLM tự host (xem bên dưới) |
+| 5. Frontend trích dẫn | **Tiếp theo** | |
+| 6–7 | Chưa làm | |
 
 **Kết quả chạy thật giai đoạn 2** (API → Celery `documents.parse` → `documents.index` → TEI thật → Qdrant + Postgres):
 
@@ -395,6 +399,24 @@ trích dẫn · 6 eval và vận hành on-prem · 7 quét dọn và review.
 Kết quả không liên quan có điểm rerank dưới 0.05, nên ngưỡng "không tìm thấy" ở giai đoạn 4 có thể đặt quanh
 0.1–0.2 (chốt bằng eval). Bài học: lần reindex đầu chạy trên collection cũ đã đánh FAILED cả 3 tài liệu; CLI giờ
 kiểm tra layout trước và chọn mọi tài liệu đã parse (completed hoặc failed).
+
+**Kết quả chạy thật giai đoạn 4** (`POST /api/v1/chat/stream`, LLM Gemma 4 E4B qua llama.cpp, TEI gateway):
+
+| Câu hỏi | Trả lời | Trích dẫn |
+|---|---|---|
+| "Quyết định số hóa văn bằng có hiệu lực từ khi nào?" | "… có hiệu lực kể từ ngày ký [1]." | doc13 tr.1, Điều 2 |
+| (tiếp) "Nó thay thế quyết định nào?" | "… thay thế Quyết định số 882/QĐ-ĐHĐN ngày 05/3/2026 … [1]." | doc13 tr.1, Điều 2 |
+| "Còn xác nhận sinh viên thì sao?" (sau câu về bản sao) | viết lại thành "Thời gian để xác nhận sinh viên là bao lâu?" → "1 ngày làm việc [1]" | DOCX, bảng thời hạn |
+| "Học phí năm 2026 là bao nhiêu?" | câu "không tìm thấy" cố định, không gọi LLM | — |
+
+Phát hiện khi chạy thật:
+
+- **Model "thinking"**: mặc định Gemma 4 dùng hết token cho `reasoning_content` (400 token suy luận, 0 token trả lời).
+  Gửi `chat_template_kwargs.enable_thinking=false` (`LLM_DISABLE_THINKING=true`): token đầu sau 0.3 s.
+- **Reranker là điểm nghẽn**: gateway TEI rerank 20 đoạn khoảng 390 ký tự mất khoảng 14 s (khoảng 0.7 s/đoạn,
+  có vẻ chạy CPU). Giới hạn `SEARCH_RERANK_TOP=12`: mỗi câu trả lời còn 8–14 s, phần lớn vẫn là rerank. Muốn dưới
+  3 s cần reranker chạy GPU (hạ tầng), hoặc giảm `SEARCH_RERANK_TOP`.
+- Metadata câu trả lời từng bị một allowlist cũ (`router`, `legal`, …) lọc mất; đã sửa.
 
 - **Dữ liệu dev**: user `tester@example.org`, 3 tài liệu trên, đã index theo layout hybrid; hạ tầng (Postgres,
   Qdrant 1.19, MinIO, Redis) đang chạy, backend và worker đã tắt.

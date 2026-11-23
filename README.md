@@ -4,9 +4,10 @@ On-prem document Q&A for Vietnamese internal documents. Users upload scanned or 
 KIRA ingests them, and answers questions with citations that point to the exact page. Every model runs on the
 organization's own servers; no document text leaves the deployment.
 
-> **Status: rebuild in progress** on branch `rebuild/v2`. Upload, structured ingestion (phase 2) and hybrid search (`POST /api/v1/search`, phase 3) work; the answer workflow
-> (`POST /api/v1/chat/stream`) returns 501 until phase 4. The design and the phase plan are in
-> [docs/kira-repositioning.md](docs/kira-repositioning.md). The previous system is tagged `pre-rebuild`.
+> **Status: rebuild in progress** on branch `rebuild/v2`. Upload, structured ingestion, hybrid search and
+> streaming answers with page-level citations work end to end. OCR for scanned pages needs a PaddleOCR server.
+> The design and the phase plan are in [docs/kira-repositioning.md](docs/kira-repositioning.md). The previous
+> system is tagged `pre-rebuild`.
 
 ## Stack
 
@@ -15,12 +16,12 @@ organization's own servers; no document text leaves the deployment.
 | Backend | FastAPI, Python 3.12, SQLAlchemy asyncio, Alembic, Celery + Redis |
 | Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS |
 | Storage | PostgreSQL 16, Qdrant, MinIO |
-| Models (self-hosted) | TEI: `BAAI/bge-m3` embeddings, `BAAI/bge-reranker-v2-m3` reranker; PaddleOCR |
+| Models (self-hosted) | TEI: `BAAI/bge-m3` embeddings, `BAAI/bge-reranker-v2-m3` reranker; PaddleOCR; an OpenAI-compatible LLM (vLLM, llama.cpp) |
 
 ## Quickstart
 
 Requirements: Docker, Python 3.12 with [uv](https://docs.astral.sh/uv/), Node.js 20, and reachable TEI and
-PaddleOCR servers (see `.env.example`).
+PaddleOCR servers and an OpenAI-compatible LLM server (see `.env.example`).
 
 ```bash
 cp .env.example .env          # set JWT_SECRET_KEY and the TEI / OCR URLs

@@ -70,7 +70,8 @@ async def test_results_are_ordered_by_rerank_score_and_carry_citation_fields() -
     assert top.heading_path == ["Chương II", "Điều 5. Thời hạn"]
     assert reranker.texts[1] == "Chương II > Điều 5. Thời hạn\nThời hạn giải quyết là 3 ngày."
     call = store.calls[0]
-    assert call["user_id"] == USER and call["limit"] == 40 and call["dense"] == [0.5, 0.5]
+    assert call["user_id"] == USER and call["dense"] == [0.5, 0.5]
+    assert (call["limit"], call["prefetch_limit"]) == (12, 40)
     assert isinstance(call["sparse"], SparseVector) and call["sparse"].indices
 
 
@@ -90,3 +91,15 @@ async def test_blank_query_or_no_candidates_returns_nothing() -> None:
     assert await search.execute("   ", USER) == []
     assert store.calls == []
     assert await search.execute("thời hạn", USER) == []
+
+
+async def test_only_the_top_fused_candidates_are_reranked() -> None:
+    reranker = FakeReranker([0.2, 0.9])
+    search = SearchDocuments(
+        FakeEmbedding(), FakeStore(CHUNKS), reranker, candidates=40, rerank_top=2
+    )
+
+    hits = await search.execute("thời hạn", USER, limit=5)
+
+    assert len(reranker.texts) == 2
+    assert [hit.chunk_index for hit in hits] == [1, 0]

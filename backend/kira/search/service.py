@@ -12,7 +12,8 @@ from kira.search.sparse import encode_query
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_CANDIDATES = 40
+DEFAULT_CANDIDATES = 40  # per retriever, before fusion
+DEFAULT_RERANK_TOP = 12  # fused candidates sent to the cross-encoder (its cost grows with this)
 
 
 def _rerank_text(chunk: ScoredChunk) -> str:
@@ -46,11 +47,13 @@ class SearchDocuments:
         vector_store: QdrantVectorStore,
         reranker: TEIReranker,
         candidates: int = DEFAULT_CANDIDATES,
+        rerank_top: int = DEFAULT_RERANK_TOP,
     ):
         self.embedding = embedding
         self.vector_store = vector_store
         self.reranker = reranker
         self.candidates = candidates
+        self.rerank_top = rerank_top
 
     async def execute(self, query: str, user_id: UUID, limit: int = 8) -> list[SearchHit]:
         query = normalize_text(query)
@@ -60,9 +63,10 @@ class SearchDocuments:
             dense=await self.embedding.embed(query),
             sparse=encode_query(query),
             user_id=user_id,
-            limit=self.candidates,
+            limit=self.rerank_top,
             prefetch_limit=self.candidates,
         )
+        fused = fused[: self.rerank_top]
         if not fused:
             return []
         try:

@@ -3,7 +3,7 @@
 import urllib.parse
 from pathlib import Path
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Repository root (backend/kira/config.py -> repo). The .env file lives here.
@@ -80,6 +80,24 @@ class Settings(BaseSettings):
     tei_timeout_seconds: float = Field(default=60.0, gt=0)
     tei_rerank_base_url: str = ""  # empty: reranker is served by TEI_BASE_URL (gateway)
     tei_reranker_model: str = "BAAI/bge-reranker-v2-m3"
+
+    # ----- Self-hosted LLM (OpenAI-compatible, base URL ends with /v1) -----
+    llm_base_url: str = Field(
+        default="http://localhost:8000/v1",
+        validation_alias=AliasChoices("LLM_BASE_URL", "BK_LLM_BASE_URL"),
+    )
+    llm_model: str = Field(default="", validation_alias=AliasChoices("LLM_MODEL", "BK_LLM_MODEL"))
+    llm_api_key: str = Field(default="", validation_alias=AliasChoices("LLM_API_KEY", "BK_API_KEY"))
+    llm_timeout_seconds: float = Field(default=120.0, gt=0)
+    llm_disable_thinking: bool = True  # sends chat_template_kwargs.enable_thinking=false
+
+    # ----- Search -----
+    search_rerank_top: int = Field(default=12, ge=1, le=50)  # fused candidates the reranker scores
+
+    # ----- Answering -----
+    answer_min_score: float = 0.15  # reranker score a source needs to be shown to the LLM
+    answer_max_sources: int = 6
+    answer_max_tokens: int = 1024
 
     # ----- Ingestion -----
     chunk_size: int = 400  # estimated tokens per chunk (see documents/ingestion/chunk.py)

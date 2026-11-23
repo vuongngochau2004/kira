@@ -43,7 +43,6 @@ export interface Message {
   timestamp: Date
   sources?: SourceChunk[]
   streamingState?: StreamingState
-  provisional?: boolean
   isStreaming?: boolean
   isOptimistic?: boolean
   unsaved?: boolean
@@ -158,7 +157,6 @@ export function useChat() {
                 content: state.content,
                 sources: state.sources.length > 0 ? [...state.sources] : undefined,
                 streamingState: state.status,
-                provisional: state.provisional,
                 isStreaming: !['complete', 'stopped', 'error'].includes(state.status),
               }
             : msg
@@ -183,7 +181,6 @@ export function useChat() {
               ...msg,
               streamingState: persisted ? 'complete' as const : 'stopped' as const,
               isStreaming: false,
-              provisional: !persisted,
               sources: persisted ? msg.sources : undefined,
             }
           : msg
@@ -205,18 +202,12 @@ export function useChat() {
       setMessages(
         conversation.messages.map((msg) => {
           if (msg.role === 'assistant') {
-            const msgObj = msg as unknown as Record<string, unknown>
-            const metadata = msgObj.metadata as Record<string, unknown> | null
-
             return {
               id: msg.id,
               role: 'assistant' as const,
               content: msg.content || '',
               timestamp: new Date(msg.created_at),
-              sources: ensureFlatSources(
-                (msg.sources as RawCitationItem[] | undefined) ||
-                (metadata?.sources as RawCitationItem[] | undefined)
-              ),
+              sources: ensureFlatSources(msg.sources as RawCitationItem[] | undefined),
               streamingState: 'complete' as const,
               isStreaming: false,
             }
@@ -302,8 +293,8 @@ export function useChat() {
 
               stateBuilder.processChunk(type, eventData)
               updateAssistantMessage(assistantMsgId, stateBuilder)
-              if (type === 'metadata') markUserMessageSaved(queuedMsg.id)
-              if (type === 'content') {
+              if (type === 'done') markUserMessageSaved(queuedMsg.id)
+              if (type === 'token') {
                 contentChunkCount += 1
                 if (contentChunkCount % STREAM_PAINT_INTERVAL_CHUNKS === 0) {
                   await waitForNextPaint()
@@ -312,7 +303,7 @@ export function useChat() {
             }
             if (!abortController.signal.aborted && !streamFailed && !stateBuilder.getState().finalized) {
               setMessages((prev) => prev.map((msg) => msg.id === assistantMsgId
-                ? { ...msg, content: '❌ Kết nối bị ngắt trước khi câu trả lời hoàn tất.', streamingState: 'error', isStreaming: false, provisional: false }
+                ? { ...msg, content: '❌ Kết nối bị ngắt trước khi câu trả lời hoàn tất.', streamingState: 'error', isStreaming: false }
                 : msg
               ))
             }
@@ -473,8 +464,8 @@ export function useChat() {
 
           stateBuilder.processChunk(type, eventData)
           updateAssistantMessage(assistantMsgId, stateBuilder)
-          if (type === 'metadata') markUserMessageSaved(userMsgId)
-          if (type === 'content') {
+          if (type === 'done') markUserMessageSaved(userMsgId)
+          if (type === 'token') {
             contentChunkCount += 1
             if (contentChunkCount % STREAM_PAINT_INTERVAL_CHUNKS === 0) {
               await waitForNextPaint()
@@ -483,7 +474,7 @@ export function useChat() {
         }
         if (!abortController.signal.aborted && !streamFailed && !stateBuilder.getState().finalized) {
           setMessages((prev) => prev.map((msg) => msg.id === assistantMsgId
-            ? { ...msg, content: '❌ Kết nối bị ngắt trước khi câu trả lời hoàn tất.', streamingState: 'error', isStreaming: false, provisional: false }
+            ? { ...msg, content: '❌ Kết nối bị ngắt trước khi câu trả lời hoàn tất.', streamingState: 'error', isStreaming: false }
             : msg
           ))
         }

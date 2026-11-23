@@ -7,8 +7,6 @@ import { cn } from '@/lib/utils'
 
 import { SourceCitation } from '@/features/chat/components/SourceCitation'
 import { StreamingText } from '@/features/chat/components/StreamingText'
-import { CitationRichText } from '@/features/chat/components/CitationRichText'
-import type { CitationSource, VerificationStats } from '@/features/chat/components/CitationPanel'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
 import { KIRAWelcome } from '@/components/common/KiraLogo'
 
@@ -38,10 +36,7 @@ export interface Message {
   timestamp: Date
   sources?: SourceChunk[]
   isStreaming?: boolean
-  streamingState?: 'connecting' | 'routing' | 'retrieving' | 'generating' | 'complete' | 'stopped' | 'error'
-  provisional?: boolean
-  citation_verification?: VerificationStats
-  use_new_citation_format?: boolean  // Use [source:chunk_id] format
+  streamingState?: 'connecting' | 'retrieving' | 'generating' | 'complete' | 'stopped' | 'error'
   isOptimistic?: boolean  // NEW: Mark optimistic messages for UI indication
   unsaved?: boolean
 }
@@ -86,12 +81,10 @@ UserMessage.displayName = 'UserMessage'
 
 function getStreamLabel(message: Message): string | null {
   if (message.streamingState === 'stopped') return 'Đã dừng. Bản nháp chưa được lưu.'
-  if (message.provisional) return 'Đang kiểm tra câu trả lời · Bản nháp có thể thay đổi'
   if (!message.isStreaming) return null
 
   if (message.streamingState === 'generating') return 'Đang soạn câu trả lời…'
   if (message.streamingState === 'retrieving') return 'Đang tìm trong tài liệu…'
-  if (message.streamingState === 'routing') return 'Đang chọn cách trả lời…'
   return 'Đang kết nối…'
 }
 
@@ -107,7 +100,6 @@ const AssistantMessage = memo((
 ) => {
   const isStreaming = message.isStreaming ?? isLoading
   const streamLabel = getStreamLabel(message)
-  const hasInlineCitations = message.use_new_citation_format || /\[source:[^\]]+\]/.test(message.content)
 
   return (
     <>
@@ -118,34 +110,13 @@ const AssistantMessage = memo((
             {streamLabel}
           </div>
         )}
-        {hasInlineCitations ? (
-          <CitationRichText
-            content={message.content || ''}
-            isStreaming={isStreaming || message.provisional}
-            className="text-[15px] md:text-base leading-relaxed"
-            citations={message.provisional ? [] : message.sources as unknown as CitationSource[]}
-            onCitationClick={(chunkId, citation) => {
-              if (!citation || message.provisional) return
-              const citationIndex = message.sources?.findIndex((source) => {
-                const sourceId = source.chunk_id || source.id
-                return sourceId === chunkId
-              }) ?? -1
-
-              onCitationClick?.(
-                citationIndex >= 0 ? citationIndex : 0,
-                citation as SourceChunk
-              )
-            }}
-          />
-        ) : (
-          <StreamingText
-            content={message.content || ''}
-            isStreaming={isStreaming}
-            className="text-[15px] md:text-base leading-relaxed"
-            sources={message.sources}
-            onCitationClick={onCitationClick}
-          />
-        )}
+        <StreamingText
+          content={message.content || ''}
+          isStreaming={isStreaming}
+          className="text-[15px] md:text-base leading-relaxed"
+          sources={message.sources}
+          onCitationClick={onCitationClick}
+        />
       </div>
     </>
   )
@@ -191,7 +162,7 @@ const MessageRow = memo((
       )}
 
       {/* Final answer source summary */}
-      {message.role === 'assistant' && !message.provisional && !message.isStreaming && message.sources && message.sources.length > 0 && (
+      {message.role === 'assistant' && !message.isStreaming && message.sources && message.sources.length > 0 && (
         <div className="mt-2">
           <SourceCitation
             sources={message.sources}
@@ -243,14 +214,13 @@ function collectConversationSources(messages: Message[]): SourceChunk[] {
   messages.forEach((message) => {
     if (
       message.role !== 'assistant' ||
-      message.provisional ||
       message.isStreaming ||
       message.unsaved ||
       !message.sources?.length
     ) return
 
     message.sources.forEach((rawSource, index) => {
-      const source = rawSource as SourceChunk & CitationSource
+      const source = rawSource
       const sourceId =
         source.chunk_id ||
         source.id ||

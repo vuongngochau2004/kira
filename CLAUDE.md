@@ -16,15 +16,14 @@ Every model runs self-hosted; KIRA calls no external API. Positioning and target
 `docs/kira-repositioning.md`.
 
 **Rebuild in progress** (branch `rebuild/v2`, pre-rebuild state tagged `pre-rebuild`). Only files listed in
-`docs/rebuild/keep.txt` survived; the plan's phases are in `docs/kira-repositioning.md` §7. Until phase 4 lands,
-`POST /api/v1/chat/stream` returns 501.
+`docs/rebuild/keep.txt` survived; the plan's phases and their status are in `docs/kira-repositioning.md` §7.
 
 - Backend: FastAPI, Python 3.12, SQLAlchemy asyncio, Alembic (`backend/`)
 - Frontend: Next.js 16, React 19, TypeScript, Tailwind CSS (`frontend/`)
 - Storage: PostgreSQL 16, Qdrant, MinIO
 - Jobs: Celery + Redis
 - Models (self-hosted): TEI embeddings (bge-m3) and reranker (bge-reranker-v2-m3), PaddleOCR;
-  an OpenAI-compatible LLM server (vLLM) arrives with the answer workflow
+  an OpenAI-compatible LLM server (vLLM / llama.cpp), called with thinking disabled
 - PDF parsing: PyMuPDF for text-layer pages, PaddleOCR for scanned/damaged pages (no Docling, no torch)
 
 ## Repository Layout
@@ -51,13 +50,14 @@ kira/
   constants.py     enums (DocumentStatus, MessageRole, UserRole) and shared constants
   core/            technical helpers without business logic (logging, health, cors, errors, tracing)
   db/              session.py, models.py (all ORM), queries.py, migrate.py, migrations/ (Alembic)
-  providers/       embedding.py (TEI), rerank.py (TEI), ocr.py (PaddleOCR), storage.py (MinIO),
+  providers/       embedding.py (TEI), rerank.py (TEI), llm.py (OpenAI-compatible), ocr.py (PaddleOCR), storage.py (MinIO),
                    vector_store.py (Qdrant: dense + sparse named vectors, hybrid RRF query)
   auth/            login/register/JWT cookie/rate limit
   documents/       upload/list/delete/cancel, ingest.py (ParseDocument, IndexDocument), tasks.py, cli.py (reindex)
     ingestion/     model.py (DocumentModel), pdf.py, office.py, layout.py, headings.py, quality.py, chunk.py
   search/          sparse.py (Vietnamese BM25 vectors), service.py (SearchDocuments), router (POST /search)
-  chat/            router (conversation CRUD + stream), messages.py (persistence), repository, history
+  chat/            answer.py (AnswerQuestion workflow), citations.py (marker check), prompts.py, sse.py,
+                   router (conversation CRUD + stream), messages.py (persistence), repository, history
 ```
 
 Every feature uses the same file names where they apply:
@@ -103,7 +103,8 @@ Also:
 | New DB column | `backend/kira/db/models.py` + `make db-revision MSG="..."` |
 | Settings | `backend/kira/config.py` (every field must be read by code) + `.env.example` |
 | Wiring of anything | `backend/kira/deps.py` |
-| SSE event shape (phase 4) | `backend/kira/chat/sse.py` + `frontend/src/features/chat/streaming/` |
+| SSE event shape | `backend/kira/chat/sse.py` + `frontend/src/features/chat/streaming/` + `features/chat/api.ts` |
+| Answer prompt / thresholds | `backend/kira/chat/prompts.py`, `chat/answer.py`, `ANSWER_*` settings |
 
 ## Runtime Behavior
 
@@ -133,8 +134,21 @@ local disk.
 ```text
 POST /api/v1/search -> search/router.py -> search/service.py SearchDocuments
   -> TEI embed(query) + sparse.encode_query -> Qdrant prefetch dense + sparse (user_id filter) -> RRF
-  -> TEI /rerank (heading path + text) -> top-k hits with filename, pages, heading path
+  -> TEI /rerank of the top SEARCH_RERANK_TOP fused candidates -> top-k hits (filename, pages, heading path)
 ```
+
+### Chat answer
+
+```text
+POST /api/v1/chat/stream -> chat/router.py (conversation ownership) -> chat/sse.py stream_chat_events
+  -> chat/answer.py AnswerQuestion: [LLM rewrite if history] -> SearchDocuments
+     -> no source with rerank score >= ANSWER_MIN_SCORE: fixed "not found" text, no LLM call
+     -> LLM stream with numbered sources -> citations.check_citations keeps only valid [n] markers
+  -> SSE: status{stage} -> token{text}* -> citations{citations[number,...]} -> done{conversation_id,message_id}
+     (or error{message}); messages are saved only when the answer completed
+```
+
+The frontend turns `[n]` into a button for the citation with `number == n` (`StreamingText.linkCitations`).
 
 ## Configuration Notes
 
