@@ -114,3 +114,25 @@ def test_only_the_first_chunk_of_a_section_repeats_the_heading() -> None:
 
     assert [c.text.startswith("Điều 3. Hiệu lực\n") for c in chunks] == [True, False]
     assert all(c.token_count <= 80 for c in chunks)
+
+
+def test_the_distribution_list_and_signature_block_are_not_chunked() -> None:
+    model = _model(
+        [
+            _b(0, 1, BlockKind.HEADING, "Điều 2. Hiệu lực", 4),
+            _b(1, 1, BlockKind.PARAGRAPH, "Quyết định có hiệu lực kể từ ngày ký."),
+            _b(2, 1, BlockKind.PARAGRAPH, "Nơi nhận: KT. GIÁM ĐỐC"),
+            _b(3, 1, BlockKind.LIST_ITEM, "- Như Điều 2;"),
+            _b(4, 1, BlockKind.PARAGRAPH, "PGS.TS. Lê Văn A"),
+            _b(0, 2, BlockKind.HEADING, "QUY ĐỊNH", 1),
+            _b(1, 2, BlockKind.PARAGRAPH, "Phụ lục kèm theo quyết định."),
+        ]
+    )
+
+    chunks = chunk_document(model, title="t", max_tokens=200)
+
+    assert [c.text for c in chunks] == [
+        "Điều 2. Hiệu lực\nQuyết định có hiệu lực kể từ ngày ký.",
+        "QUY ĐỊNH\nPhụ lục kèm theo quyết định.",
+    ]
+    assert all(box["page"] == 1 for box in chunks[0].boxes) and len(chunks[0].boxes) == 2

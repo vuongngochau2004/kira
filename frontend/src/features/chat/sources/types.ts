@@ -8,11 +8,18 @@
 // Core Source Data Types
 // ============================================
 
+/** Where a citation sits on a PDF page, in PDF points (origin top-left). */
+export interface CitationBox {
+  page: number;
+  bbox: [number, number, number, number];
+}
+
 export interface SourceChunk {
   id: string;
   snippet: string;
   page?: number;
   score: number;
+  boxes?: CitationBox[];
 }
 
 export interface Source {

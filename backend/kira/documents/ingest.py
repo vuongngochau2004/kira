@@ -130,6 +130,7 @@ def _point(
             "page_start": chunk.page_start,
             "page_end": chunk.page_end,
             "heading_path": chunk.heading_path,
+            "boxes": chunk.boxes,
         },
     )
 

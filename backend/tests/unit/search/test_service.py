@@ -20,6 +20,7 @@ def _chunk(index: int, text: str, path: list[str]) -> ScoredChunk:
             "page_start": index + 1,
             "page_end": index + 1,
             "heading_path": path,
+            "boxes": [{"page": index + 1, "bbox": [10.0, 20.0, 300.0, 40.0]}],
             "user_id": str(USER),
             "text": text,
         },
@@ -68,6 +69,7 @@ async def test_results_are_ordered_by_rerank_score_and_carry_citation_fields() -
     top = hits[0]
     assert (top.filename, top.page_start, top.score, top.reranked) == ("quy-che.pdf", 2, 0.92, True)
     assert top.heading_path == ["Chương II", "Điều 5. Thời hạn"]
+    assert top.boxes == [{"page": 2, "bbox": [10.0, 20.0, 300.0, 40.0]}]
     assert reranker.texts[1] == "Chương II > Điều 5. Thời hạn\nThời hạn giải quyết là 3 ngày."
     call = store.calls[0]
     assert call["user_id"] == USER and call["dense"] == [0.5, 0.5]

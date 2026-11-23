@@ -20,6 +20,7 @@ class SearchHit:
     page_start: int | None = None
     page_end: int | None = None
     heading_path: list[str] = field(default_factory=list)
+    boxes: list[dict] = field(default_factory=list)  # [{"page": n, "bbox": [x0, y0, x1, y1]}]
 
 
 class SearchRequest(BaseModel):

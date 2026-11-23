@@ -149,6 +149,10 @@ POST /api/v1/chat/stream -> chat/router.py (conversation ownership) -> chat/sse.
 ```
 
 The frontend turns `[n]` into a button for the citation with `number == n` (`StreamingText.linkCitations`).
+Citations carry `boxes` (page + bbox in PDF points); the source panel shows the page image from
+`GET /api/v1/documents/{id}/pages/{n}/image?zoom=` with the boxes highlighted (`sources/CitationPagePreview.tsx`).
+Documents: `GET /{id}/pages` (per-page OCR info), `POST /{id}/process` (parse + index again),
+`POST /{id}/reindex` (index only).
 
 ## Configuration Notes
 

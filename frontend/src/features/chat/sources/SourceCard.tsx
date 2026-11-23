@@ -8,6 +8,7 @@ import { ChevronDown, Eye, Quote } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SourceCardProps, SourceChunk } from "@/features/chat/sources/types";
 import { SourceSummary } from "@/features/chat/sources/SourceSummary";
+import { CitationPagePreview } from "@/features/chat/sources/CitationPagePreview";
 
 export const SourceCard = memo<SourceCardProps>((props) => {
   const { group, isSelected, activeSourceId, onExpand, onPreview } = props;
@@ -95,7 +96,10 @@ export const SourceCard = memo<SourceCardProps>((props) => {
                       </div>
 
                       {(isCitationExpanded || isActive) && (
-                        <CitationExcerpt citation={chunk} />
+                        <CitationExcerpt
+                          citation={chunk}
+                          documentId={group.type === "pdf" ? group.document_id : null}
+                        />
                       )}
                     </div>
                   );
@@ -117,11 +121,16 @@ SourceCard.displayName = "SourceCard";
 
 interface CitationExcerptProps {
   citation: SourceChunk;
+  /** Set for PDF sources: shows the cited page with the cited blocks highlighted */
+  documentId: string | null;
 }
 
-function CitationExcerpt({ citation }: CitationExcerptProps) {
+function CitationExcerpt({ citation, documentId }: CitationExcerptProps) {
   return (
     <div className="mt-2 space-y-2">
+      {documentId && (
+        <CitationPagePreview documentId={documentId} page={citation.page} boxes={citation.boxes} />
+      )}
       <div className="border-b pb-1 text-[11px] font-medium text-muted-foreground">
         <span>Đoạn trích</span>
       </div>

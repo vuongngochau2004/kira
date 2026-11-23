@@ -17,6 +17,7 @@ from kira.config import settings
 from kira.documents.cancel import CancelDocument
 from kira.documents.delete import DeleteDocument
 from kira.documents.ingest import IndexDocument, ParseDocument
+from kira.documents.pages import DocumentPages
 from kira.documents.repository import DocumentRepository
 from kira.documents.upload import UploadDocument
 from kira.providers.embedding import TEIEmbedding
@@ -102,6 +103,10 @@ def index_document_service(db: AsyncSession) -> IndexDocument:
         max_tokens=settings.chunk_size,
         embedding_model=settings.tei_embedding_model,
     )
+
+
+def document_pages_service(db: AsyncSession) -> DocumentPages:
+    return DocumentPages(repository=document_repository(db), storage=get_storage())
 
 
 def delete_document_service(db: AsyncSession) -> DeleteDocument:

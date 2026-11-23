@@ -35,6 +35,7 @@ def _hit(chunk: ScoredChunk, score: float, reranked: bool) -> SearchHit:
         page_start=payload.get("page_start"),
         page_end=payload.get("page_end"),
         heading_path=list(payload.get("heading_path") or []),
+        boxes=list(payload.get("boxes") or []),
     )
 
 

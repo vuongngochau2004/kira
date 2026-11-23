@@ -288,6 +288,14 @@ provider nào trỏ ra host ngoài danh sách cho phép.
 Giá trị khác biệt nằm ở **trích dẫn kiểm chứng được**: bấm `[n]` là mở PDF viewer đúng trang và tô sáng bbox.
 Trang admin hiển thị trạng thái từng tài liệu, các trang OCR có độ tin cậy thấp và nút xử lý lại.
 
+> **Đã triển khai ở giai đoạn 5.** Không dùng pdf.js: backend render trang PDF thành PNG bằng PyMuPDF
+> (`GET /documents/{id}/pages/{n}/image?zoom=`), frontend (`CitationPagePreview`) vẽ khung tô sáng theo
+> `bbox × zoom / kích thước ảnh`. Toạ độ và ảnh cùng do PyMuPDF sinh ra nên luôn khớp; frontend không thêm
+> dependency. Bấm `[n]` mở panel nguồn với ảnh trang và khung tô sáng (DOCX/TXT chỉ hiện đoạn trích). Trang
+> tài liệu hiển thị giai đoạn (đang đọc / đang lập chỉ mục), số trang và số trang cần OCR, chi tiết OCR từng trang
+> (`GET /documents/{id}/pages`) và nút "Xử lý lại" (`POST /process`, cho phép cả tài liệu đã xong).
+> `POST /documents/{id}/reindex` chỉ chạy lại bước index. Khối "Nơi nhận" và chữ ký không còn được đưa vào chunk.
+
 ---
 
 ## 5. Cắt giảm scope
@@ -365,8 +373,9 @@ trích dẫn · 6 eval và vận hành on-prem · 7 quét dọn và review.
 | 2. Ingestion có cấu trúc | Xong (`510c9d5`) | Đã chạy thật end-to-end (xem bên dưới) |
 | 3. Hybrid search | Xong | Đã chạy thật (xem bên dưới) |
 | 4. Workflow trả lời | Xong | Đã chạy thật với LLM tự host (xem bên dưới) |
-| 5. Frontend trích dẫn | **Tiếp theo** | |
-| 6–7 | Chưa làm | |
+| 5. Frontend trích dẫn | Xong | Kiểm tra toạ độ tô sáng trên PDF thật (xem bên dưới) |
+| 6. Eval và vận hành on-prem | **Tiếp theo** | |
+| 7 | Chưa làm | |
 
 **Kết quả chạy thật giai đoạn 2** (API → Celery `documents.parse` → `documents.index` → TEI thật → Qdrant + Postgres):
 
@@ -417,6 +426,11 @@ Phát hiện khi chạy thật:
   có vẻ chạy CPU). Giới hạn `SEARCH_RERANK_TOP=12`: mỗi câu trả lời còn 8–14 s, phần lớn vẫn là rerank. Muốn dưới
   3 s cần reranker chạy GPU (hạ tầng), hoặc giảm `SEARCH_RERANK_TOP`.
 - Metadata câu trả lời từng bị một allowlist cũ (`router`, `legal`, …) lọc mất; đã sửa.
+
+**Kết quả kiểm tra giai đoạn 5**: hỏi "Quyết định này thay thế quyết định nào?", lấy `boxes` của trích dẫn [1],
+tải ảnh trang qua API rồi vẽ khung theo đúng công thức của frontend: khung trùng khít đoạn Điều 2 trên doc13.
+Lần đầu khung kéo cả khối "Nơi nhận" và chữ ký vào (section Điều 2 chạy tới hết trang); đã loại vùng này khỏi
+chunk. Giao diện chưa được mở trên trình duyệt (máy đang báo thiếu tài nguyên cho `next dev`).
 
 - **Dữ liệu dev**: user `tester@example.org`, 3 tài liệu trên, đã index theo layout hybrid; hạ tầng (Postgres,
   Qdrant 1.19, MinIO, Redis) đang chạy, backend và worker đã tắt.

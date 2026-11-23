@@ -24,6 +24,7 @@ def _citation(number: int, hit: SearchHit) -> dict:
         "heading_path": hit.heading_path,
         "text": hit.text,
         "score": hit.score,
+        "boxes": hit.boxes,
     }
 
 

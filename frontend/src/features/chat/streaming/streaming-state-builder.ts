@@ -7,6 +7,8 @@
  * The turn is saved on the server only when `done` arrives.
  */
 
+import type { CitationBox } from '@/features/chat/sources/types'
+
 // ==================== Types ====================
 
 export type StreamingState = 'connecting' | 'retrieving' | 'generating' | 'complete' | 'stopped' | 'error'
@@ -47,6 +49,7 @@ export interface RawCitationItem {
   page_start?: number | null
   page_end?: number | null
   heading_path?: string[]
+  boxes?: CitationBox[]
   score?: number
   [key: string]: unknown
 }
@@ -61,6 +64,7 @@ export interface NormalizedCitationItem extends SourceChunk {
   page_number?: number
   page_end?: number
   heading_path: string[]
+  boxes: CitationBox[]
 }
 
 interface StatusChunkData {
@@ -154,6 +158,7 @@ export function ensureFlatSources(rawSources: RawCitationItem[] | undefined): No
       page_number: citation.page_start ?? undefined,
       page_end: citation.page_end ?? undefined,
       heading_path: citation.heading_path ?? [],
+      boxes: citation.boxes ?? [],
       score: citation.score ?? 0,
       document_id: citation.document_id,
       chunk_index: citation.chunk_index ?? index,

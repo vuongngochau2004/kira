@@ -3,6 +3,9 @@
 import { useState, useCallback, useEffect, type ElementType } from 'react'
 import { useRouter } from 'next/navigation'
 import { useDocumentsUpload } from '@/features/documents/hooks/use-documents-upload'
+import { DocumentPagesDetail } from '@/features/documents/components/DocumentPagesDetail'
+import { ReprocessButton } from '@/features/documents/components/ReprocessButton'
+import { canReprocess, pageSummary, processingLabel } from '@/features/documents/status'
 import { Activity, AlertCircle, ArrowLeft, CheckCircle2, Clock3, Download, Eye, File, FileImage, FileText, Layers3, Loader2, Presentation, Trash2, Upload as UploadIcon, XCircle } from 'lucide-react'
 import {
   AlertDialog,
@@ -632,6 +635,12 @@ export default function UploadsPage() {
                                     </span>
                                   </>
                                 )}
+                                {pageSummary(doc) && (
+                                  <>
+                                    <span className="text-[10px] opacity-40">•</span>
+                                    <span>{pageSummary(doc)}</span>
+                                  </>
+                                )}
                                 {uploadDuration !== undefined && (
                                   <>
                                     <span className="text-[10px] opacity-40">•</span>
@@ -648,7 +657,7 @@ export default function UploadsPage() {
                               {(uploading || doc.status === 'uploading' || doc.status === 'processing') ? (
                                 <span className={cn("flex items-center gap-1.5 text-xs font-medium", tracking.tone)}>
                                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  {doc.status === 'processing' ? 'Đang xử lý' : 'Đang tải'}
+                                  {uploading ? 'Đang tải' : processingLabel(doc)}
                                   {tracking.elapsedSeconds ? ` (${formatElapsedTime(tracking.elapsedSeconds)})` : ''}
                                 </span>
                               ) : doc.status === 'failed' ? (
@@ -706,6 +715,10 @@ export default function UploadsPage() {
                                 </Button>
                               )}
 
+                              {!uploading && canReprocess(doc) && (
+                                <ReprocessButton documentId={doc.id} filename={doc.filename} onQueued={documents.refetch} />
+                              )}
+
                               {/* Delete Button */}
                               {!uploading && doc.status !== 'uploading' && doc.status !== 'processing' && (
                                 <Button
@@ -723,6 +736,8 @@ export default function UploadsPage() {
                               )}
                             </div>
                           </div>
+
+                          {!uploading && doc.page_count ? <DocumentPagesDetail documentId={doc.id} /> : null}
 
                           {(isActivelyTracked || doc.status === 'failed' || doc.status === 'cancelled') && (
                             <div className="space-y-2 border-t pt-3">

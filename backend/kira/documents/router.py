@@ -9,10 +9,11 @@ from fastapi import (
     Depends,
     File,
     HTTPException,
+    Query,
     UploadFile,
     status,
 )
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,11 +30,13 @@ from kira.db.session import get_session
 from kira.deps import (
     cancel_document_service,
     delete_document_service,
+    document_pages_service,
     document_repository,
     get_storage,
     upload_document_service,
 )
 from kira.documents.ingestion.parse import SUPPORTED_TYPES
+from kira.documents.pages import DocumentNotFoundError, PageNotAvailableError
 from kira.documents.queries import (
     DownloadDocument,
     GetDocument,
@@ -72,6 +75,13 @@ async def _read_bounded_upload(file: UploadFile) -> bytes:
     return b"".join(chunks)
 
 
+def _enqueue_document_indexing(document_id: uuid.UUID, user_id: uuid.UUID) -> str:
+    """Queue only the index stage (chunk + embed) from the stored document model."""
+    from kira.documents.tasks import index_document_task
+
+    return str(index_document_task.delay(str(document_id), str(user_id)).id)
+
+
 def _enqueue_document_processing(document_id: uuid.UUID, user_id: uuid.UUID) -> str:
     """Queue ingestion (parse, then index) without importing Celery at app startup."""
     from kira.documents.tasks import parse_document_task
@@ -88,113 +98,61 @@ async def upload_document(
     db: AsyncSession = Depends(get_session),
     _: None = Depends(limit_document_upload),
 ) -> Any:
-    """Upload one or more documents and start processing.
+    """Upload documents and queue their ingestion.
 
-    If 'file' is provided (single upload), returns a single document object.
-    If 'files' is provided (multiple upload), returns a list of document objects.
+    ``file`` alone returns one document object; ``files`` (with or without ``file``) returns a list.
     """
-    if not file and not files:
+    uploads = ([file] if file else []) + (files or [])
+    if not uploads:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No files uploaded")
+    if len(uploads) > MAX_UPLOAD_FILES:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No files uploaded",
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Too many files; maximum is 10"
         )
+    for upload in uploads:
+        _get_file_extension(upload.filename or "")  # reject the batch before storing anything
 
-    # Process single file first if it's the only one provided (for backward compatibility)
-    if file and not files:
-        file_ext = _get_file_extension(file.filename or "")
-        content = await _read_bounded_upload(file)
-        upload_result = await upload_document_service(db).execute(
-            UploadDocumentRequest(
-                file_name=file.filename or "",
-                user_id=current_user.id,
-                file_type=file_ext,
-                file_content=content,
-                file_size=len(content),
-                content_type=file.content_type,
-            )
+    results = [await _store_and_enqueue(upload, current_user.id, db) for upload in uploads]
+    return results[0] if file and not files else results
+
+
+async def _store_and_enqueue(upload: UploadFile, user_id: uuid.UUID, db: AsyncSession) -> dict:
+    content = await _read_bounded_upload(upload)
+    result = await upload_document_service(db).execute(
+        UploadDocumentRequest(
+            file_name=upload.filename or "",
+            user_id=user_id,
+            file_type=_get_file_extension(upload.filename or ""),
+            file_content=content,
+            file_size=len(content),
+            content_type=upload.content_type,
         )
-
-        if upload_result.status != "success" or upload_result.document is None:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=upload_result.message,
-            )
-
-        try:
-            task_id = _enqueue_document_processing(upload_result.document_id, current_user.id)
-            await document_repository(db).update_document_processing_task(
-                document_id=upload_result.document_id,
-                task_id=task_id,
-            )
-        except Exception as exc:
-            logger.exception(
-                "Failed to enqueue document processing for {}", upload_result.document_id
-            )
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Failed to enqueue document processing task",
-            ) from exc
-
-        serialized = _serialize_document(upload_result.document)
-        serialized["processing_task_id"] = task_id
-        return serialized
-
-    # Process multiple files (either files is present, or both file and files are present)
-    all_files = []
-    if file:
-        all_files.append(file)
-    if files:
-        all_files.extend(files)
-    if len(all_files) > MAX_UPLOAD_FILES:
+    )
+    if result.status != "success" or result.document is None:
         raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail="Too many files; maximum is 10",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=result.message or f"Failed to upload {upload.filename}",
         )
+    task_id = await _enqueue_or_503(_enqueue_document_processing, result.document_id, user_id, db)
+    serialized = _serialize_document(result.document)
+    serialized["processing_task_id"] = task_id
+    return serialized
 
-    for f in all_files:
-        _get_file_extension(f.filename or "")
 
-    results = []
-    for f in all_files:
-        content = await _read_bounded_upload(f)
-        file_ext = _get_file_extension(f.filename or "")
-        upload_result = await upload_document_service(db).execute(
-            UploadDocumentRequest(
-                file_name=f.filename or "",
-                user_id=current_user.id,
-                file_type=file_ext,
-                file_content=content,
-                file_size=len(content),
-                content_type=f.content_type,
-            )
+async def _enqueue_or_503(enqueue, document_id: uuid.UUID, user_id: uuid.UUID, db) -> str:
+    """Queue a task and record its id; a broker failure becomes 503."""
+    try:
+        task_id = enqueue(document_id, user_id)
+        await document_repository(db).update_document_processing_task(
+            document_id=document_id, task_id=task_id
         )
-
-        if upload_result.status != "success" or upload_result.document is None:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=upload_result.message or f"Failed to upload {f.filename}",
-            )
-
-        try:
-            task_id = _enqueue_document_processing(upload_result.document_id, current_user.id)
-            await document_repository(db).update_document_processing_task(
-                document_id=upload_result.document_id,
-                task_id=task_id,
-            )
-        except Exception as exc:
-            logger.exception(
-                "Failed to enqueue document processing for {}", upload_result.document_id
-            )
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Failed to enqueue document processing task",
-            ) from exc
-
-        serialized = _serialize_document(upload_result.document)
-        serialized["processing_task_id"] = task_id
-        results.append(serialized)
-
-    return results
+    except Exception as exc:
+        logger.exception("Failed to enqueue a task for document {}", document_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Failed to enqueue document processing task",
+        ) from exc
+    return task_id
 
 
 def _get_file_extension(filename: str) -> str:
@@ -339,7 +297,7 @@ async def trigger_processing(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_session),
 ):
-    """Manually trigger document processing."""
+    """Parse and index the document again (e.g. after OCR became available)."""
     result = await GetDocument(repository=document_repository(db)).execute(
         GetDocumentRequest(
             document_id=uuid.UUID(document_id),
@@ -354,23 +312,71 @@ async def trigger_processing(
             detail=ERR_DOC_NOT_FOUND,
         )
 
-    if doc.status == DocumentStatus.COMPLETED.value:
-        return {"message": "Document already processed"}
-
-    try:
-        task_id = _enqueue_document_processing(doc.id, current_user.id)
-        await document_repository(db).update_document_processing_task(
-            document_id=doc.id,
-            task_id=task_id,
-        )
-    except Exception as exc:
-        logger.exception("Failed to enqueue document processing for {}", doc.id)
+    if doc.status in (DocumentStatus.UPLOADING.value, DocumentStatus.PROCESSING.value):
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Failed to enqueue document processing task",
-        ) from exc
+            status_code=status.HTTP_409_CONFLICT, detail="Document is being processed"
+        )
 
+    task_id = await _enqueue_or_503(_enqueue_document_processing, doc.id, current_user.id, db)
     return {"message": "Processing triggered", "processing_task_id": task_id}
+
+
+@router.post("/{document_id}/reindex")
+async def trigger_reindex(
+    document_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+):
+    """Chunk and embed again from the stored document model, without parsing or OCR."""
+    doc = await document_repository(db).get_document(
+        document_id=document_id, user_id=current_user.id
+    )
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=ERR_DOC_NOT_FOUND)
+    if doc.status in (DocumentStatus.UPLOADING.value, DocumentStatus.PROCESSING.value):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Document is being processed"
+        )
+    if doc.parser_version is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Document was never parsed"
+        )
+    task_id = await _enqueue_or_503(_enqueue_document_indexing, doc.id, current_user.id, db)
+    return {"message": "Re-indexing triggered", "processing_task_id": task_id}
+
+
+@router.get("/{document_id}/pages")
+async def list_document_pages(
+    document_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+):
+    """Pages of a parsed document: size, whether OCR was used, its confidence and errors."""
+    try:
+        pages = await document_pages_service(db).list(document_id, current_user.id)
+    except DocumentNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=ERR_DOC_NOT_FOUND
+        ) from exc
+    return {"pages": pages}
+
+
+@router.get("/{document_id}/pages/{page}/image")
+async def get_document_page_image(
+    document_id: uuid.UUID,
+    page: int,
+    zoom: float = Query(default=1.5, ge=0.5, le=3.0),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    """PNG of one PDF page; a bbox in PDF points times ``zoom`` is its position in pixels."""
+    try:
+        image = await document_pages_service(db).render(document_id, current_user.id, page, zoom)
+    except (DocumentNotFoundError, PageNotAvailableError) as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Page not found") from exc
+    return Response(
+        content=image, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"}
+    )
 
 
 @router.get("/{document_id}/download")

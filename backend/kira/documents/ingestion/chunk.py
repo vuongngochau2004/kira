@@ -13,6 +13,8 @@ from kira.documents.ingestion.model import Block, BlockKind, DocumentModel
 _TOKEN = re.compile(r"\w+|[^\w\s]")
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
 _SKIPPED = {BlockKind.HEADER, BlockKind.FOOTER}
+# "Nơi nhận" opens the distribution list and signature block of an administrative document.
+_SIGNATURE_START = re.compile(r"^nơi nhận\b", re.IGNORECASE)
 _CONTENT_HEADING_LEVEL = 3  # Mục / Điều headings without body text are kept as chunks
 
 
@@ -122,13 +124,25 @@ class _Section:
     blocks: list[Block] = field(default_factory=list)
 
 
+def _body(blocks: list[Block]) -> list[Block]:
+    """Blocks worth retrieving: no headers/footers, no signature block (rest of its page)."""
+    body, signature_page = [], None
+    for block in blocks:
+        if signature_page is not None and block.page == signature_page:
+            continue
+        signature_page = None
+        if _SIGNATURE_START.match(block.text):
+            signature_page = block.page
+        elif block.kind not in _SKIPPED:
+            body.append(block)
+    return body
+
+
 def _sections(blocks: list[Block]) -> list[_Section]:
     """Group body blocks under their heading path; each heading opens a new section."""
     stack: list[tuple[int, str]] = []
     sections = [_Section(path=[])]
-    for block in blocks:
-        if block.kind in _SKIPPED:
-            continue
+    for block in _body(blocks):
         if block.kind is BlockKind.HEADING:
             level = block.level or 1
             stack = [entry for entry in stack if entry[0] < level] + [(level, block.text)]

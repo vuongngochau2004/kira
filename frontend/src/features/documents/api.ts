@@ -1,4 +1,4 @@
-/** Documents API: upload, list, delete, chunks and downloads. */
+/** Documents API: upload, list, delete, reprocess, pages, chunks and downloads. */
 import { API_BASE, ApiError, fetchAPI } from '@/lib/api/http'
 
 export interface Document {
@@ -7,11 +7,25 @@ export interface Document {
   file_type: string
   file_size: number
   status: 'uploading' | 'processing' | 'completed' | 'failed' | string
+  /** While processing: 'parsing' (reading/OCR) or 'indexing' (chunking/embedding) */
+  stage?: 'parsing' | 'indexing' | null
   chunk_count?: number
+  page_count?: number | null
+  ocr_page_count?: number | null
   error_message?: string
   processing_task_id?: string
   created_at: string
   updated_at?: string
+}
+
+/** One page of a parsed document (backend `GET /documents/{id}/pages`) */
+export interface DocumentPage {
+  number: number
+  width: number
+  height: number
+  ocr_used: boolean
+  ocr_confidence: number | null
+  error: string | null
 }
 
 /** Documents API */
@@ -53,6 +67,20 @@ export const documentsAPI = {
     })
   },
 
+
+  /** Parse and index again (e.g. once OCR is available). */
+  reprocess: async (id: string): Promise<void> => {
+    await fetchAPI<unknown>(`/api/v1/documents/${id}/process`, { method: 'POST' })
+  },
+
+  pages: async (id: string): Promise<DocumentPage[]> => {
+    const data = await fetchAPI<{ pages: DocumentPage[] }>(`/api/v1/documents/${id}/pages`)
+    return data.pages
+  },
+
+  /** PNG of a PDF page; a bbox in PDF points times `zoom` is its position in pixels. */
+  getPageImageUrl: (id: string, page: number, zoom: number): string =>
+    `${API_BASE}/api/v1/documents/${id}/pages/${page}/image?zoom=${zoom}`,
 
   getDownloadUrl: (id: string): string => {
     // No token needed - httpOnly cookies are sent automatically

@@ -1,0 +1,89 @@
+import uuid
+from types import SimpleNamespace
+
+import pymupdf
+import pytest
+
+from kira.documents.ingest import model_key
+from kira.documents.ingestion.model import DocumentModel, Page
+from kira.documents.pages import DocumentNotFoundError, DocumentPages, PageNotAvailableError
+
+DOC, USER = uuid.uuid4(), uuid.uuid4()
+
+
+def _pdf(pages: int) -> bytes:
+    doc = pymupdf.open()
+    for _ in range(pages):
+        doc.new_page(width=200, height=300)
+    return doc.tobytes()
+
+
+class FakeRepository:
+    def __init__(self, document: object | None) -> None:
+        self.document = document
+
+    async def get_document(self, document_id: uuid.UUID, user_id: uuid.UUID) -> object | None:
+        return self.document
+
+
+class FakeStorage:
+    def __init__(self, objects: dict[str, bytes]) -> None:
+        self.objects = objects
+
+    async def download(self, key: str) -> bytes:
+        return self.objects[key]
+
+
+def _document(file_type: str = "pdf", parser_version: int | None = 1) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=DOC, storage_path="u/a.pdf", file_type=file_type, parser_version=parser_version
+    )
+
+
+MODEL = DocumentModel(
+    parser="pymupdf",
+    paginated=True,
+    pages=[
+        Page(number=1, width=200, height=300),
+        Page(number=2, width=200, height=300, ocr_used=True, error="OCR failed: down"),
+    ],
+)
+
+
+async def test_pages_come_from_the_stored_document_model() -> None:
+    storage = FakeStorage({model_key("u/a.pdf"): MODEL.to_json()})
+
+    pages = await DocumentPages(FakeRepository(_document()), storage).list(DOC, USER)
+
+    assert [page["number"] for page in pages] == [1, 2]
+    assert pages[1]["ocr_used"] and pages[1]["error"] == "OCR failed: down"
+
+
+async def test_a_document_that_was_never_parsed_has_no_pages() -> None:
+    pages = await DocumentPages(
+        FakeRepository(_document(parser_version=None)), FakeStorage({})
+    ).list(DOC, USER)
+
+    assert pages == []
+
+
+async def test_render_returns_a_png_scaled_by_zoom() -> None:
+    storage = FakeStorage({"u/a.pdf": _pdf(2)})
+
+    image = await DocumentPages(FakeRepository(_document()), storage).render(DOC, USER, 2, zoom=1.5)
+
+    pixmap = pymupdf.Pixmap(image)
+    assert image.startswith(b"\x89PNG") and (pixmap.width, pixmap.height) == (300, 450)
+
+
+@pytest.mark.parametrize(("document", "page"), [(_document(), 3), (_document("docx"), 1)])
+async def test_render_rejects_missing_pages_and_non_pdf_files(document: object, page: int) -> None:
+    storage = FakeStorage({"u/a.pdf": _pdf(2)})
+
+    with pytest.raises(PageNotAvailableError):
+        await DocumentPages(FakeRepository(document), storage).render(DOC, USER, page, zoom=1.0)
+
+
+async def test_documents_of_other_users_are_not_found() -> None:
+    with pytest.raises(DocumentNotFoundError):
+        await DocumentPages(FakeRepository(None), FakeStorage({})).list(DOC, USER)
