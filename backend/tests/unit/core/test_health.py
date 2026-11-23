@@ -56,16 +56,31 @@ async def test_celery_health_check_uses_its_own_short_timeout(
 
 
 @pytest.mark.asyncio
-async def test_tei_health_reports_http_failure() -> None:
+async def test_tei_health_uses_the_gateway_path_for_the_model_kind() -> None:
     response = httpx.Response(503)
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock, return_value=response) as get:
         result = await _check_service(
-            "TEI embedding", lambda: startup_health._check_tei("http://tei.local:8080/")
+            "TEI reranker", lambda: startup_health._check_tei("http://tei.local/", "rerank")
         )
 
     assert result.state == "DOWN"
     assert "HTTP 503" in result.detail
-    assert get.await_args.args[0] == "http://tei.local:8080/health"
+    assert [call.args[0] for call in get.await_args_list] == ["http://tei.local/health/rerank"]
+
+
+@pytest.mark.asyncio
+async def test_tei_health_falls_back_to_plain_health_on_404() -> None:
+    responses = [httpx.Response(404), httpx.Response(200)]
+    with patch("httpx.AsyncClient.get", new_callable=AsyncMock, side_effect=responses) as get:
+        result = await _check_service(
+            "TEI embedding", lambda: startup_health._check_tei("http://tei.local", "embedding")
+        )
+
+    assert result.state == "UP"
+    assert [call.args[0] for call in get.await_args_list] == [
+        "http://tei.local/health/embedding",
+        "http://tei.local/health",
+    ]
 
 
 @pytest.mark.asyncio

@@ -341,6 +341,53 @@ sánh với baseline.
 | **4. Trải nghiệm trích dẫn và admin** (1–2 tuần) | PDF viewer tô sáng bbox; trang admin hiển thị OCR confidence và nút xử lý lại; kiểm tra cấu hình production | Kịch bản demo chạy hết mà không cần can thiệp tay |
 | **5. (Có điều kiện) Agentic** | Chỉ khi thỏa §4.4 "Khi nào mới thêm tính agentic" | Eval lớp multi-hop tăng mà các lớp khác không giảm |
 
+### 7.1 Trạng thái rebuild (nhánh `rebuild/v2`, cập nhật 2026-11-22)
+
+Đánh số theo plan rebuild: 0 chuẩn bị · 1 đập · 2 ingestion · 3 hybrid search · 4 workflow trả lời · 5 frontend
+trích dẫn · 6 eval và vận hành on-prem · 7 quét dọn và review.
+
+| Giai đoạn | Trạng thái | Ghi chú |
+|---|---|---|
+| 0. Chuẩn bị | Xong | Tag `pre-rebuild`, `docs/rebuild/keep.txt` |
+| 1. Đập | Xong (`c1201fb`) | 308 file bị xóa; `POST /chat/stream` trả 501 |
+| 2. Ingestion có cấu trúc | Xong (`510c9d5`) | Đã chạy thật end-to-end (xem bên dưới) |
+| 3. Hybrid search | **Tiếp theo** | Xem ghi chú chuẩn bị |
+| 4–7 | Chưa làm | |
+
+**Kết quả chạy thật giai đoạn 2** (API → Celery `documents.parse` → `documents.index` → TEI thật → Qdrant + Postgres):
+
+| Tài liệu | Loại | Kết quả |
+|---|---|---|
+| doc13 (QĐ 1280/QĐ-ĐHĐN, 1 trang) | PDF số | completed, 5 chunk |
+| quy-trinh-mot-cua.docx (tự tạo) | DOCX có bảng | completed, 3 chunk |
+| doc04 (QĐ 1189-2140, 4 trang) | Scan có text layer rác | completed, 12 chunk, **nhưng là text rác** (xem bên dưới) |
+
+**Ghi chú chuẩn bị giai đoạn 3:**
+
+- **Hạ tầng model đều tự host**: gateway TEI của đơn vị (`TEI_BASE_URL`) phục vụ cả `/embed` lẫn `/rerank`, health ở
+  `/health/embedding` và `/health/rerank`. LLM cũng tự host (`BK_LLM_*` trong `.env`, giai đoạn 4 sẽ đọc lại).
+  Không còn coi các URL này là dịch vụ bên ngoài.
+- **Chưa có OCR.** Quyết định: làm luồng hệ thống chạy hết trước, OCR cải thiện sau. Hệ quả cần nhớ:
+  - Bản scan không có text layer: tài liệu FAILED với thông báo "… N page(s) need OCR (…)".
+  - Bản scan có text layer rác do máy scan nhúng (rất phổ biến, ví dụ doc04): OCR lỗi thì parser dùng tạm text
+    layer, nên tài liệu vẫn completed nhưng chunk là rác (kiểu "thirc hin Chi thj"). Khi có OCR, chạy lại
+    `documents.parse` cho các tài liệu có `ocr_page_count > 0`.
+  - Khảo sát 33 PDF thật: 24/33 cần OCR hoàn toàn, nên chất lượng thật chỉ đo được sau khi có OCR.
+- **Việc của giai đoạn 3**:
+  1. Collection Qdrant mới với named vector `dense` (1024, cosine) và `sparse` (modifier `idf`); bump
+     `qdrant-client` (hiện `>=1.7`) lên bản có Query API; compose đã ghim Qdrant `v1.13.4`.
+  2. Sparse vector BM25 tiếng Việt: thêm lại `pyvi` (đã gỡ ở giai đoạn 1) để tách từ, băm token thành chỉ số.
+  3. `documents.index` ghi cả dense và sparse; payload đã có `user_id`, `document_id`, `section`, `page_start`,
+     `page_end`, `heading_path`.
+  4. `search/hybrid.py`: hai `prefetch` + `fusion: rrf`, lọc `user_id` phía server, rerank qua `/rerank` của gateway.
+  5. Script reindex: chạy lại `documents.index` cho mọi tài liệu từ `DocumentModel` đã lưu (không cần OCR).
+  6. Collection cũ `document_chunks` chỉ có dense vector không tên; dữ liệu dev hiện có 3 tài liệu test, xoá và
+     tạo lại collection là đủ.
+- **Đang dở, chưa commit**: health TEI theo kiểu gateway (`/health/{kind}`, 404 thì thử `/health`), reranker
+  dùng chung `TEI_BASE_URL`, thông báo lỗi khi thiếu OCR. 106 test unit qua.
+- **Dữ liệu dev** sau lần chạy thử: user `tester@example.org`, 3 tài liệu trên; hạ tầng (Postgres, Qdrant, MinIO,
+  Redis) đang chạy, backend và worker đã tắt.
+
 ---
 
 ## 8. Rủi ro và câu hỏi mở

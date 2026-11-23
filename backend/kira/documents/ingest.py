@@ -59,6 +59,13 @@ async def _fail(repository: DocumentRepository, document_id: UUID, error: str) -
     return StageResult(success=False, error=error)
 
 
+def _no_text_reason(model: DocumentModel) -> str:
+    failed = [page for page in model.pages if page.error]
+    if not failed:
+        return ERR_NO_CONTENT
+    return f"{ERR_NO_CONTENT}: {len(failed)} page(s) need OCR ({failed[0].error})"
+
+
 class ParseDocument:
     """Stage 1: read the original file into a stored ``DocumentModel``."""
 
@@ -80,7 +87,7 @@ class ParseDocument:
             logger.exception("Parsing failed for document %s", document_id)
             return await _fail(self.repository, document_id, f"Parsing failed: {exc}")
         if not model.has_text:
-            return await _fail(self.repository, document_id, ERR_NO_CONTENT)
+            return await _fail(self.repository, document_id, _no_text_reason(model))
 
         await self.storage.upload(
             model_key(document.storage_path), model.to_json(), content_type="application/json"

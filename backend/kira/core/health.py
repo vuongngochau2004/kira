@@ -5,10 +5,10 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-import httpx
 from loguru import logger
 
 from kira.config import settings
+from kira.providers.embedding import tei_health_status
 from kira.providers.ocr import PaddleOCR
 from kira.providers.storage import get_client as get_minio_client
 from kira.providers.vector_store import QdrantVectorStore
@@ -88,14 +88,12 @@ async def _check_ocr() -> bool | ServiceHealth:
     return await PaddleOCR().health_check()
 
 
-async def _check_tei(base_url: str) -> str:
-    """Probe a self-hosted TEI server's ``/health`` endpoint."""
-    headers = {"Authorization": f"Bearer {settings.tei_api_key}"} if settings.tei_api_key else {}
+async def _check_tei(base_url: str, kind: str) -> str:
+    """Probe a self-hosted TEI server (or gateway) for one model kind."""
     timeout = max(0.1, settings.service_health_timeout_seconds - 0.5)
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.get(f"{base_url.rstrip('/')}/health", headers=headers)
-    if response.status_code != 200:
-        raise RuntimeError(f"HTTP {response.status_code}")
+    status = await tei_health_status(base_url, kind, settings.tei_api_key, timeout)
+    if status != 200:
+        raise RuntimeError(f"HTTP {status}")
     return "HTTP 200"
 
 
@@ -106,8 +104,8 @@ async def log_startup_service_health() -> list[ServiceHealth]:
         _check_service("MinIO", _check_minio),
         _check_service("Redis", _check_redis),
         _check_service("Celery worker", _check_celery_worker),
-        _check_service("TEI embedding", lambda: _check_tei(settings.tei_base_url)),
-        _check_service("TEI reranker", lambda: _check_tei(settings.tei_rerank_base_url)),
+        _check_service("TEI embedding", lambda: _check_tei(settings.tei_base_url, "embedding")),
+        _check_service("TEI reranker", lambda: _check_tei(settings.tei_rerank_url, "rerank")),
         _check_service("PaddleOCR", _check_ocr),
     )
     checks = [ServiceHealth("PostgreSQL", "UP", "schema initialized"), *dependency_checks]

@@ -174,3 +174,24 @@ async def test_index_failure_removes_vectors_and_marks_the_document_failed() -> 
     assert not result.success and "TEI down" in (result.error or "")
     assert vectors.calls == ["delete"]
     assert repository.statuses[-1]["status"] == "failed"
+
+
+async def test_parse_failure_explains_pages_that_needed_ocr(monkeypatch) -> None:
+    from kira.documents import ingest
+    from kira.documents.ingestion.model import Page
+
+    async def scanned(path: str, file_type: str, ocr: object) -> DocumentModel:
+        error = "OCR failed: OCR is disabled or not configured"
+        pages = [Page(number=n, width=595, height=842, ocr_used=True, error=error) for n in (1, 2)]
+        return DocumentModel(parser="pymupdf", paginated=True, pages=pages, blocks=[])
+
+    monkeypatch.setattr(ingest, "parse_file", scanned)
+    repository = FakeRepository(file_type="pdf")
+    storage = FakeStorage({"u/doc.md": b"%PDF"})
+
+    result = await ParseDocument(repository, storage, NoOCR()).execute(DOC_ID, USER_ID)
+
+    assert not result.success
+    message = repository.statuses[-1]["error_message"]
+    assert message.startswith(ERR_NO_CONTENT)
+    assert "2 page(s) need OCR" in message and "not configured" in message

@@ -72,13 +72,13 @@ class Settings(BaseSettings):
     jwt_audience: str = "kira-clients"
 
     # ----- Self-hosted TEI: embeddings and reranking -----
-    tei_base_url: str = "http://localhost:8080"
+    tei_base_url: str = "http://localhost:8080"  # embeddings; also reranking unless overridden
     tei_api_key: str = ""
     tei_embedding_model: str = "BAAI/bge-m3"
     tei_embedding_dim: int = 1024
     tei_embed_batch_size: int = Field(default=32, ge=1, le=256)
     tei_timeout_seconds: float = Field(default=60.0, gt=0)
-    tei_rerank_base_url: str = "http://localhost:8081"
+    tei_rerank_base_url: str = ""  # empty: reranker is served by TEI_BASE_URL (gateway)
     tei_reranker_model: str = "BAAI/bge-reranker-v2-m3"
 
     # ----- Ingestion -----
@@ -125,6 +125,11 @@ class Settings(BaseSettings):
     def database_url_sync(self) -> str:
         """Sync PostgreSQL connection URL (for Alembic)."""
         return self._postgres_url("postgresql")
+
+    @property
+    def tei_rerank_url(self) -> str:
+        """Base URL of the reranker: its own server, or the shared TEI gateway."""
+        return self.tei_rerank_base_url or self.tei_base_url
 
     @property
     def qdrant_vector_dim(self) -> int:

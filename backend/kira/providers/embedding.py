@@ -12,6 +12,23 @@ from kira.config import settings
 logger = logging.getLogger(__name__)
 
 
+async def tei_health_status(
+    base_url: str, kind: str, api_key: str = "", timeout: float = 5.0
+) -> int:
+    """HTTP status of a TEI health probe.
+
+    A gateway serving several models answers on ``/health/{kind}`` (``embedding``, ``rerank``); a plain
+    TEI server only has ``/health``, so a 404 on the first path falls back to it.
+    """
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    root = base_url.rstrip("/")
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        response = await client.get(f"{root}/health/{kind}", headers=headers)
+        if response.status_code == 404:
+            response = await client.get(f"{root}/health", headers=headers)
+    return response.status_code
+
+
 class TEIEmbedding:
     """Client for a TEI server hosting the embedding model (default BAAI/bge-m3)."""
 
@@ -126,18 +143,14 @@ class TEIEmbedding:
         return [item["embedding"] for item in data["data"]]
 
     async def health_check(self) -> bool:
-        """Check the TEI server's health endpoint.
-
-        Returns:
-            True if healthy, False otherwise
-        """
-        headers = self._get_headers()
+        """True when the embedding model answers its health probe."""
         try:
-            async with httpx.AsyncClient(timeout=min(self._timeout, 5.0)) as client:
-                response = await client.get(f"{self._base_url}/health", headers=headers)
-            return response.status_code == 200
+            status = await tei_health_status(
+                self._base_url, "embedding", self._api_key, min(self._timeout, 5.0)
+            )
         except httpx.HTTPError:
             return False
+        return status == 200
 
     @property
     def dimension(self) -> int:
