@@ -464,7 +464,7 @@ kết quả):
 **Vận hành on-prem (giai đoạn 6)**: `docker-compose.onprem.yml` + `make deploy-onprem` chạy TEI embedding, TEI
 rerank và vLLM cạnh app trên một máy GPU (OCR vẫn là server riêng, có hợp đồng API trong `docs/deployment.md`).
 `APP_ENV=production` từ chối khởi động nếu Postgres, Qdrant, MinIO, Redis, TEI, LLM hoặc OCR trỏ ra host ngoài
-mạng nội bộ mà không có trong `EGRESS_ALLOWED_HOSTS` (`kira/core/egress.py`). Gateway `dutai.io.vn` hiện tại
+mạng nội bộ mà không có trong `EGRESS_ALLOWED_HOSTS` (`kira/core/egress.py`). Gateway TEI tự host hiện tại (tên miền công khai)
 cần được khai báo ở biến này khi chạy production. Compose đã được kiểm tra bằng `docker compose config`, chưa
 chạy thật trên máy GPU.
 
