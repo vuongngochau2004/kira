@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kira.db.models import Conversation, Message, utc_now
 
+DEFAULT_TITLE = "Cuộc trò chuyện mới"
+
 
 async def create_conversation(
     user_id: UUID,
@@ -180,3 +182,16 @@ async def soft_delete_conversation(conversation_id: UUID, db: AsyncSession) -> b
     )
     await db.commit()
     return result.scalar_one_or_none() is not None
+
+
+async def title_new_conversation(conversation_id: UUID, title: str, db: AsyncSession) -> None:
+    """Name a conversation after its first question, unless the user named it."""
+    await db.execute(
+        update(Conversation)
+        .where(
+            Conversation.id == conversation_id,
+            Conversation.message_count == 0,
+            Conversation.title == DEFAULT_TITLE,
+        )
+        .values(title=title[:100])
+    )

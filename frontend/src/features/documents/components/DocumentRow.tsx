@@ -23,7 +23,6 @@ interface DocumentRowProps {
   doc: Document
   uploading: boolean
   tracking: DocumentTracking
-  uploadDuration?: number
   onOpen: () => void
   onCancel: () => void
   onDelete: () => void
@@ -69,7 +68,7 @@ function StatusBadge({ doc, uploading, tracking }: Pick<DocumentRowProps, 'doc' 
 }
 
 /** One document of the library with its state, actions and processing progress. */
-export function DocumentRow({ doc, uploading, tracking, uploadDuration, onOpen, onCancel, onDelete, onReprocessed }: DocumentRowProps) {
+export function DocumentRow({ doc, uploading, tracking, onOpen, onCancel, onDelete, onReprocessed }: DocumentRowProps) {
   const busy = doc.status === 'uploading' || doc.status === 'processing'
   const openable = doc.status === 'completed' && !uploading
   const openLabel = `${opensAsDownload(doc.file_type) ? 'Tải xuống' : 'Xem'} ${doc.filename}`
@@ -116,12 +115,6 @@ export function DocumentRow({ doc, uploading, tracking, uploadDuration, onOpen, 
               <>
                 <Separator />
                 <span>{pages}</span>
-              </>
-            )}
-            {uploadDuration !== undefined && (
-              <>
-                <Separator />
-                <span>Hoàn tất sau {uploadDuration.toFixed(1)}s</span>
               </>
             )}
           </p>

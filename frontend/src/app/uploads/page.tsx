@@ -74,7 +74,6 @@ export default function UploadsPage() {
   ).length
   const completedCount = library.filter((doc) => doc.status === 'completed').length
   const indexedChunks = library.reduce((total, doc) => total + (doc.chunk_count ?? 0), 0)
-  const times = { now, activeUploadStarts: documents.activeUploadStarts, documentStarts: documents.documentStarts }
 
   return (
     <AuthGuard>
@@ -149,14 +148,13 @@ export default function UploadsPage() {
                           />
                         ))}
                         {library.map((doc) => {
-                          const uploading = documents.isUploading(doc.filename)
+                          const upload = documents.activeUploads[doc.filename]
                           return (
                             <DocumentRow
                               key={doc.id}
                               doc={doc}
-                              uploading={uploading}
-                              tracking={documentTracking(doc, uploading, times)}
-                              uploadDuration={documents.uploadDurations[doc.id] ?? documents.uploadDurations[doc.filename]}
+                              uploading={upload !== undefined}
+                              tracking={documentTracking(doc, upload?.started_at, now)}
                               onOpen={() => opener.open(doc)}
                               onCancel={() => cancellation.ask(doc)}
                               onDelete={() => deletion.ask(doc)}

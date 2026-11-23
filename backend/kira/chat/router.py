@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from kira.auth.dependencies import get_current_user
 from kira.auth.rate_limit import limit_user_requests
 from kira.chat.repository import (
+    DEFAULT_TITLE,
     create_conversation,
     get_conversation,
     get_conversation_messages,
@@ -103,7 +104,7 @@ async def create_new_conversation(
     """Create a new conversation."""
     conv = await create_conversation(
         user_id=current_user.id,
-        title=data.title or "Cuộc trò chuyện mới",
+        title=data.title or DEFAULT_TITLE,
         db=db,
     )
 

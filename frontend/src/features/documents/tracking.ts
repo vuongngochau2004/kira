@@ -22,18 +22,14 @@ function steps(...states: TrackingStepState[]): TrackingStep[] {
   return STEP_LABELS.map((label, index) => ({ label, state: states[index] }))
 }
 
-interface TrackingTimes {
-  now: number
-  activeUploadStarts: Record<string, number>
-  documentStarts: Record<string, number>
-}
-
-export function documentTracking(doc: Document, isUploading: boolean, times: TrackingTimes): DocumentTracking {
-  const uploading = isUploading || doc.status === 'uploading'
-  const start = uploading
-    ? times.activeUploadStarts[doc.filename]
-    : times.documentStarts[doc.id] || parseDocumentTime(doc.created_at)
-  const elapsedSeconds = start ? Math.max(0, (times.now - start) / 1000) : 0
+/**
+ * ``uploadStartedAt`` is set while the browser is still sending the file. The elapsed time counts the
+ * upload, or the current processing stage (the server touches ``updated_at`` when a stage starts).
+ */
+export function documentTracking(doc: Document, uploadStartedAt: number | undefined, now: number): DocumentTracking {
+  const uploading = uploadStartedAt !== undefined || doc.status === 'uploading'
+  const start = uploadStartedAt ?? (doc.status === 'processing' ? parseDocumentTime(doc.updated_at) : null)
+  const elapsedSeconds = start ? Math.max(0, (now - start) / 1000) : 0
   const tracking = (label: string, tone: string, trackingSteps: TrackingStep[]) => ({
     label, tone, elapsedSeconds, steps: trackingSteps,
   })

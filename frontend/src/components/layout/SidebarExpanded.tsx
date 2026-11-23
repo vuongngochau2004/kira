@@ -54,7 +54,7 @@ export function SidebarExpanded({
   const [isDocumentsExpanded, setIsDocumentsExpanded] = useState(true)
 
   // Document states inside sidebar
-  const { documents, deleteDocument, isLoading, uploadDurations = {} } = useDocumentsUpload()
+  const { documents, deleteDocument, isLoading } = useDocumentsUpload()
   const opener = useDocumentOpener()
   const deletion = useConfirm((doc: Document) => deleteDocument(doc.id))
 
@@ -184,14 +184,6 @@ export function SidebarExpanded({
                           <p className="text-[11px] font-medium truncate text-foreground group-hover:text-primary transition-colors">
                             {doc.filename}
                           </p>
-                          {(() => {
-                            const duration = uploadDurations[doc.id] || uploadDurations[doc.filename]
-                            return duration !== undefined ? (
-                              <p className="text-[9px] text-muted-foreground leading-none mt-0.5">
-                                Tải lên: {duration.toFixed(1)}s
-                              </p>
-                            ) : null
-                          })()}
                         </div>
 
                         {/* Inline Hover Action Helper & Trash */}

@@ -198,7 +198,7 @@ export function KIRAWelcome({ className, variant = 'gradient' }: KIRAWelcomeProp
 
       {/* Tagline */}
       <p className="text-sm text-muted-foreground mb-6 max-w-xs text-center">
-        Trợ lý AI nghiên cứu của bạn
+        Trợ lý tài liệu nội bộ của bạn
       </p>
 
       {/* Hints */}
@@ -209,7 +209,7 @@ export function KIRAWelcome({ className, variant = 'gradient' }: KIRAWelcomeProp
         </div>
         <div className="flex items-center gap-2">
           <div className="w-1.5 h-1.5 rounded-full bg-primary/60" />
-          <span>Hoặc tải lên tài liệu để phân tích</span>
+          <span>Câu trả lời luôn kèm trích dẫn tới đúng trang tài liệu</span>
         </div>
       </div>
     </div>

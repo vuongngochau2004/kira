@@ -10,6 +10,7 @@ from kira.chat.repository import (
     create_conversation,
     create_message,
     get_recent_owned_messages,
+    title_new_conversation,
 )
 
 logger = logging.getLogger(__name__)
@@ -104,6 +105,7 @@ async def save_streamed_messages(
     """
     # Ensure conversation exists
     conv_id = await ensure_conversation_exists(conversation_id, user_id, query, db, commit=False)
+    await title_new_conversation(conv_id, query, db)
 
     # Save user message
     await create_message(

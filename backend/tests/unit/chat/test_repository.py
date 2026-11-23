@@ -36,3 +36,15 @@ async def test_soft_delete_conversation_writes_naive_utc() -> None:
     params = session.execute.await_args.args[0].compile().params
     assert params["deleted_at"].tzinfo is None
     session.commit.assert_awaited_once()
+
+
+async def test_a_new_conversation_is_titled_after_its_first_question_only() -> None:
+    from kira.chat.repository import DEFAULT_TITLE, title_new_conversation
+
+    session = AsyncMock()
+    await title_new_conversation(uuid.uuid4(), "Q" * 150, session)
+
+    statement = session.execute.await_args.args[0]
+    params = statement.compile().params
+    assert params["title"] == "Q" * 100
+    assert DEFAULT_TITLE in params.values() and 0 in params.values()  # untitled and still empty

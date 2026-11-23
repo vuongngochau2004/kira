@@ -7,6 +7,12 @@ import { Mail, Lock, User, Eye, EyeOff, Loader2 } from 'lucide-react'
 import { KiraLogoIcon } from '@/components/common/KiraLogo'
 import { ThemeToggleCompact } from '@/components/common/ThemeToggle'
 
+const FEATURES: Array<[string, string]> = [
+  ['Đọc theo cấu trúc', 'Tải lên PDF, DOCX, TXT hoặc MD. K.I.R.A đọc từng trang (bản scan qua máy chủ OCR), giữ chương, điều và bảng.'],
+  ['Trả lời có trích dẫn', 'Mỗi ý trong câu trả lời trỏ tới đúng đoạn và đúng trang trong tài liệu gốc để bạn kiểm chứng.'],
+  ['Dữ liệu ở lại trong đơn vị', 'Mọi mô hình chạy trên máy chủ nội bộ; nội dung tài liệu không được gửi ra ngoài.'],
+]
+
 export default function AuthLandingPage() {
   const { isAuthenticated, isHydrated, isVerified, login, register, isLoading, error, clearError } = useAuthStore()
   const { handleRedirect } = usePostLoginRedirect()
@@ -208,56 +214,23 @@ export default function AuthLandingPage() {
               Knowledge & Intelligent Robotic Assistant
             </p>
             <p className="text-sm text-muted-foreground max-w-md mt-1 leading-relaxed">
-              Trợ lý AI thế hệ mới giúp phân tích tài liệu học thuật bằng công nghệ RAG và Knowledge Graph.
+              Trợ lý hỏi đáp trên tài liệu nội bộ của đơn vị, chạy hoàn toàn trên máy chủ của bạn.
             </p>
           </div>
 
           {/* Features Steps resembling screenshot's 1, 2, 3 list */}
           <div className="space-y-6 mt-10 max-w-xl">
-            {/* Step 1 */}
-            <div className="flex items-start gap-4 group">
-              <div className="w-8 h-8 rounded-full border border-border bg-card flex items-center justify-center text-xs font-bold text-muted-foreground group-hover:border-primary/50 group-hover:text-primary transition-all shrink-0 shadow-lg shadow-black/5 dark:shadow-black/30">
-                1
+            {FEATURES.map(([title, text], index) => (
+              <div key={title} className="flex items-start gap-4 group">
+                <div className="w-8 h-8 rounded-full border border-border bg-card flex items-center justify-center text-xs font-bold text-muted-foreground group-hover:border-primary/50 group-hover:text-primary transition-all shrink-0 shadow-lg shadow-black/5 dark:shadow-black/30">
+                  {index + 1}
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground/90 group-hover:text-foreground transition-colors">{title}</h3>
+                  <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{text}</p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-sm font-semibold text-foreground/90 group-hover:text-foreground transition-colors">
-                  Phân tích tài liệu thông minh
-                </h3>
-                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                  Tải lên tài liệu PDF, DOCX, TXT. K.I.R.A tự động trích xuất kiến thức và mô hình hóa dưới dạng biểu đồ tri thức.
-                </p>
-              </div>
-            </div>
-
-            {/* Step 2 */}
-            <div className="flex items-start gap-4 group">
-              <div className="w-8 h-8 rounded-full border border-border bg-card flex items-center justify-center text-xs font-bold text-muted-foreground group-hover:border-primary/50 group-hover:text-primary transition-all shrink-0 shadow-lg shadow-black/5 dark:shadow-black/30">
-                2
-              </div>
-              <div>
-                <h3 className="text-sm font-semibold text-foreground/90 group-hover:text-foreground transition-colors">
-                  Tra cứu RAG chuẩn xác
-                </h3>
-                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                  Đặt câu hỏi học thuật và nhận câu trả lời được tổng hợp tự động từ tài liệu gốc, kèm trích dẫn nguồn chi tiết.
-                </p>
-              </div>
-            </div>
-
-            {/* Step 3 */}
-            <div className="flex items-start gap-4 group">
-              <div className="w-8 h-8 rounded-full border border-border bg-card flex items-center justify-center text-xs font-bold text-muted-foreground group-hover:border-primary/50 group-hover:text-primary transition-all shrink-0 shadow-lg shadow-black/5 dark:shadow-black/30">
-                3
-              </div>
-              <div>
-                <h3 className="text-sm font-semibold text-foreground/90 group-hover:text-foreground transition-colors">
-                  Tương tác AI thời gian thực
-                </h3>
-                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                  Trải nghiệm tốc độ phản hồi cực nhanh thông qua luồng stream token-by-token và các bước suy nghĩ collapsible.
-                </p>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
 

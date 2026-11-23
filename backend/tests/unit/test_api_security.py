@@ -101,7 +101,12 @@ async def test_stream_message_pair_commits_once_after_both_inserts(
         created_roles.append(str(kwargs["role"]))
         return SimpleNamespace(id=message_id)
 
+    async def title_conversation(conversation: uuid.UUID, title: str, db: object) -> None:
+        assert session.commits == 0
+        created_roles.append(f"title:{title}")
+
     monkeypatch.setattr(chat_messages, "ensure_conversation_exists", ensure_conversation)
+    monkeypatch.setattr(chat_messages, "title_new_conversation", title_conversation)
     monkeypatch.setattr(chat_messages, "create_message", create_message)
 
     saved = await chat_messages.save_streamed_messages(
@@ -109,7 +114,7 @@ async def test_stream_message_pair_commits_once_after_both_inserts(
     )
 
     assert saved == (conversation_id, message_id)
-    assert created_roles == ["user", "assistant"]
+    assert created_roles == ["title:question", "user", "assistant"]
     assert session.commits == 1
 
 

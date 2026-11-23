@@ -12,7 +12,7 @@ const doc = (status: string, extra: Partial<Document> = {}) => ({
 }) as Document
 
 function renderRow(document: Document, handlers = { onOpen: vi.fn(), onCancel: vi.fn(), onDelete: vi.fn() }) {
-  const tracking = documentTracking(document, false, { now: Date.now(), activeUploadStarts: {}, documentStarts: {} })
+  const tracking = documentTracking(document, undefined, Date.now())
   render(<DocumentRow doc={document} uploading={false} tracking={tracking} onReprocessed={vi.fn()} {...handlers} />)
   return handlers
 }

@@ -8,7 +8,7 @@ const inter = Inter({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
   title: "K.I.R.A — Knowledge & Intelligent Robotic Assistant",
-  description: "AI Research Assistant with RAG and Knowledge Graph",
+  description: "On-prem question answering over internal documents, with page-level citations",
 }
 
 export default function RootLayout({
