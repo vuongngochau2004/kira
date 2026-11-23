@@ -1,0 +1,136 @@
+{
+  "description": "Golden set v0: 3 documents (digital PDF, DOCX with a table, scanned PDF). See eval/README.md.",
+  "questions": [
+    {
+      "id": "q01", "kind": "lookup",
+      "question": "Quyết định ban hành Quy định số hóa dữ liệu văn bằng, chứng chỉ của Đại học Đà Nẵng có hiệu lực từ khi nào?",
+      "evidence": [{"file": "doc13.pdf", "page": 1, "contains": "có hiệu lực kể từ ngày ký"}],
+      "answer": "Có hiệu lực kể từ ngày ký."
+    },
+    {
+      "id": "q02", "kind": "lookup",
+      "question": "Quyết định 1280/QĐ-ĐHĐN về số hóa văn bằng, chứng chỉ thay thế quyết định nào?",
+      "evidence": [{"file": "doc13.pdf", "page": 1, "contains": "thay thế Quyết định số 882/QĐ-ĐHĐN"}],
+      "answer": "Quyết định số 882/QĐ-ĐHĐN ngày 05/3/2026 của Giám đốc Đại học Đà Nẵng."
+    },
+    {
+      "id": "q03", "kind": "lookup",
+      "question": "Ai chịu trách nhiệm thi hành quyết định về số hóa dữ liệu văn bằng, chứng chỉ của Đại học Đà Nẵng?",
+      "evidence": [{"file": "doc13.pdf", "page": 1, "contains": "Chánh Văn phòng, Trưởng các ban chức năng có liên quan"}],
+      "answer": "Chánh Văn phòng, Trưởng các ban chức năng có liên quan và Thủ trưởng các đơn vị thuộc và trực thuộc Đại học Đà Nẵng."
+    },
+    {
+      "id": "q04", "kind": "lookup",
+      "question": "Quyết định về số hóa văn bằng, chứng chỉ được ban hành theo đề nghị của ai?",
+      "evidence": [{"file": "doc13.pdf", "page": 1, "contains": "Theo đề nghị của Trưởng ban Ban Đào tạo và Đảm bảo chất lượng giáo dục"}],
+      "answer": "Trưởng ban Ban Đào tạo và Đảm bảo chất lượng giáo dục."
+    },
+    {
+      "id": "q05", "kind": "lookup",
+      "question": "Kế hoạch nào của Bộ Giáo dục và Đào tạo về số hóa văn bằng được dùng làm căn cứ cho quyết định của Đại học Đà Nẵng?",
+      "evidence": [{"file": "doc13.pdf", "page": 1, "contains": "Kế hoạch số 2355/KH-BGDĐT"}],
+      "answer": "Kế hoạch số 2355/KH-BGDĐT ngày 22/12/2025 của Bộ trưởng Bộ Giáo dục và Đào tạo."
+    },
+    {
+      "id": "q06", "kind": "table",
+      "question": "Thủ tục cấp bản sao văn bằng mất bao nhiêu ngày làm việc?",
+      "evidence": [{"file": "quy-trinh-mot-cua.docx", "contains": "Cấp bản sao văn bằng | 3"}],
+      "answer": "3 ngày làm việc."
+    },
+    {
+      "id": "q07", "kind": "followup",
+      "history": [
+        {"role": "user", "content": "Cấp bản sao văn bằng mất bao lâu?"},
+        {"role": "assistant", "content": "Thủ tục cấp bản sao văn bằng mất 3 ngày làm việc [1]."}
+      ],
+      "question": "Còn xác nhận sinh viên thì sao?",
+      "evidence": [{"file": "quy-trinh-mot-cua.docx", "contains": "Xác nhận sinh viên | 1"}],
+      "answer": "1 ngày làm việc."
+    },
+    {
+      "id": "q08", "kind": "lookup",
+      "question": "Bộ phận một cửa tiếp nhận hồ sơ vào những ngày nào?",
+      "evidence": [{"file": "quy-trinh-mot-cua.docx", "contains": "từ thứ Hai đến thứ Sáu"}],
+      "answer": "Trong giờ hành chính, từ thứ Hai đến thứ Sáu."
+    },
+    {
+      "id": "q09", "kind": "lookup",
+      "question": "Ai chịu trách nhiệm thi hành quy trình tiếp nhận hồ sơ một cửa?",
+      "evidence": [{"file": "quy-trinh-mot-cua.docx", "contains": "Trưởng phòng Tổ chức"}],
+      "answer": "Trưởng phòng Tổ chức."
+    },
+    {
+      "id": "q10", "kind": "multi",
+      "question": "Quyết định số hóa văn bằng của Đại học Đà Nẵng có hiệu lực từ khi nào, và thủ tục cấp bản sao văn bằng mất bao nhiêu ngày làm việc?",
+      "evidence": [
+        {"file": "doc13.pdf", "page": 1, "contains": "có hiệu lực kể từ ngày ký"},
+        {"file": "quy-trinh-mot-cua.docx", "contains": "Cấp bản sao văn bằng | 3"}
+      ],
+      "answer": "Quyết định có hiệu lực kể từ ngày ký; cấp bản sao văn bằng mất 3 ngày làm việc."
+    },
+    {
+      "id": "q11", "kind": "followup",
+      "history": [
+        {"role": "user", "content": "Quyết định 1280/QĐ-ĐHĐN có hiệu lực khi nào?"},
+        {"role": "assistant", "content": "Quyết định có hiệu lực kể từ ngày ký [1]."}
+      ],
+      "question": "Nó thay thế văn bản nào?",
+      "evidence": [{"file": "doc13.pdf", "page": 1, "contains": "thay thế Quyết định số 882/QĐ-ĐHĐN"}],
+      "answer": "Quyết định số 882/QĐ-ĐHĐN ngày 05/3/2026."
+    },
+    {
+      "id": "q12", "kind": "lookup",
+      "question": "Số điện thoại đường dây nóng tiếp nhận thông tin về hành vi nhũng nhiễu, gây phiền hà của Bộ Giáo dục và Đào tạo là gì?",
+      "evidence": [{"file": "doc04.pdf", "page": 1, "contains": "38621002"}],
+      "answer": "024.38621002, tiếp nhận trong giờ hành chính."
+    },
+    {
+      "id": "q13", "kind": "lookup",
+      "question": "Địa chỉ hộp thư điện tử tiếp nhận thông tin về hành vi nhũng nhiễu, gây phiền hà cho người dân của Bộ Giáo dục và Đào tạo là gì?",
+      "evidence": [{"file": "doc04.pdf", "page": 1, "contains": "duongdaynongct10.2019@moet.gov.vn"}],
+      "answer": "duongdaynongct10.2019@moet.gov.vn"
+    },
+    {
+      "id": "q14", "kind": "table",
+      "question": "Địa chỉ email của Vụ Giáo dục Đại học thuộc Bộ Giáo dục và Đào tạo là gì?",
+      "evidence": [{"file": "doc04.pdf", "page": 3, "contains": "vugddh@moet.gov.vn"}],
+      "answer": "vugddh@moet.gov.vn"
+    },
+    {
+      "id": "q15", "kind": "lookup",
+      "question": "Quyết định 2140/QĐ-BGDĐT về công khai đường dây nóng có hiệu lực từ khi nào?",
+      "evidence": [{"file": "doc04.pdf", "page": 2, "contains": "có hiệu lực kể từ ngày ký"}],
+      "answer": "Có hiệu lực kể từ ngày ký (ngày 15/08/2024)."
+    },
+    {
+      "id": "q16", "kind": "lookup",
+      "question": "Đơn vị nào chủ trì tham mưu soạn thảo Quy chế hoạt động đường dây nóng tiếp nhận thông tin về hành vi nhũng nhiễu của Bộ Giáo dục và Đào tạo?",
+      "evidence": [{"file": "doc04.pdf", "page": 1, "contains": "Thanh tra Bộ Giáo dục và Đào tạo chủ trì"}],
+      "answer": "Thanh tra Bộ Giáo dục và Đào tạo chủ trì, phối hợp với các đơn vị thuộc Bộ."
+    },
+    {
+      "id": "q17", "kind": "no_answer",
+      "question": "Học phí đại học chính quy năm 2026 là bao nhiêu?"
+    },
+    {
+      "id": "q18", "kind": "no_answer",
+      "question": "Viên chức được nghỉ phép năm bao nhiêu ngày?"
+    },
+    {
+      "id": "q19", "kind": "no_answer",
+      "question": "Ai là Hiệu trưởng Trường Đại học Bách khoa?"
+    },
+    {
+      "id": "q20", "kind": "no_answer",
+      "question": "Thủ tục cấp bản chính bằng tốt nghiệp mất bao nhiêu ngày làm việc?"
+    },
+    {
+      "id": "q21", "kind": "no_answer",
+      "history": [
+        {"role": "user", "content": "Cấp bản sao văn bằng mất bao lâu?"},
+        {"role": "assistant", "content": "Thủ tục cấp bản sao văn bằng mất 3 ngày làm việc [1]."}
+      ],
+      "question": "Còn cấp lại thẻ sinh viên thì sao?"
+    }
+  ]
+}

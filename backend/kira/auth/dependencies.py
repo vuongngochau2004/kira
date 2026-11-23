@@ -1,0 +1,70 @@
+"""Authentication dependencies for FastAPI routes."""
+
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from kira.auth.repository import SqlAlchemyUserAccountRepository
+from kira.auth.security import decode_token
+from kira.db.models import User
+from kira.db.session import get_session
+
+security = HTTPBearer(auto_error=False)
+
+
+async def get_current_user(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)] = None,
+    db: AsyncSession = Depends(get_session),
+) -> User:
+    """Validate JWT and return current user from httpOnly cookie or Authorization header.
+
+    Token Priority (Cookie-First Strategy):
+    1. httpOnly cookie (access_token) - PRIMARY, most secure
+    2. Authorization header (Bearer token) - FALLBACK, backward compatibility
+    """
+    # Priority: httpOnly cookie > Authorization header
+    token = request.cookies.get("access_token")
+
+    # Fallback to Authorization header for backward compatibility
+    if not token and credentials:
+        token = credentials.credentials
+
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+        )
+
+    try:
+        payload = decode_token(token)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token",
+        ) from e
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token missing user identifier",
+        )
+
+    # Check token type
+    token_type = payload.get("type")
+    if token_type != "access":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token type",
+        )
+
+    user = await SqlAlchemyUserAccountRepository(db).get_active_by_id(user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found",
+        )
+    return user

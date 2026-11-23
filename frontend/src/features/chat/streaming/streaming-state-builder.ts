@@ -1,0 +1,171 @@
+/**
+ * StreamingStateBuilder - accumulate the SSE events of one chat turn.
+ *
+ * Event order (backend `chat/sse.py`):
+ *   status {stage: searching|generating} -> token {text}* -> citations {citations} -> done
+ *   or error {message} instead of citations/done.
+ * The turn is saved on the server only when `done` arrives.
+ */
+
+import type { CitationBox } from '@/features/chat/stores/sources-store'
+
+// ==================== Types ====================
+
+export type StreamingState = 'connecting' | 'retrieving' | 'generating' | 'complete' | 'stopped' | 'error'
+
+export interface SourceChunk {
+  [key: string]: unknown
+  id: string
+  chunk_id?: string
+  /** The `[n]` marker the answer uses for this source */
+  number?: number
+  content: string
+  score: number
+  document_id?: string
+  chunk_index?: number
+}
+
+interface MessageState {
+  status: StreamingState
+  content: string
+  /** True once `done` confirmed the answer was saved */
+  finalized: boolean
+  sources: SourceChunk[]
+  error: string | null
+  timestamp: number
+}
+
+/** Citation as sent by the backend (`chat/citations.py`) */
+export interface RawCitationItem {
+  number?: number
+  chunk_id?: string
+  id?: string
+  document_id?: string
+  filename?: string
+  title?: string
+  text?: string
+  content?: string
+  chunk_index?: number
+  page_start?: number | null
+  page_end?: number | null
+  heading_path?: string[]
+  boxes?: CitationBox[]
+  score?: number
+  [key: string]: unknown
+}
+
+interface NormalizedCitationItem extends SourceChunk {
+  id: string
+  chunk_id: string
+  number: number
+  source: string
+  title: string
+  snippet: string
+  page_number?: number
+  page_end?: number
+  heading_path: string[]
+  boxes: CitationBox[]
+}
+
+interface StatusChunkData {
+  stage?: string
+}
+
+interface TokenChunkData {
+  text?: string
+}
+
+interface CitationsChunkData {
+  citations?: RawCitationItem[]
+}
+
+interface ErrorChunkData {
+  message?: string
+}
+
+const INITIAL_STATE: MessageState = {
+  status: 'connecting',
+  content: '',
+  finalized: false,
+  sources: [],
+  error: null,
+  timestamp: Date.now(),
+}
+
+// ==================== StreamingStateBuilder ====================
+
+class StreamingStateBuilder {
+  private state: MessageState = { ...INITIAL_STATE, timestamp: Date.now() }
+
+  processChunk(type: string, data: unknown): void {
+    this.state.timestamp = Date.now()
+    switch (type) {
+      case 'status':
+        this.state.status = (data as StatusChunkData)?.stage === 'generating' ? 'generating' : 'retrieving'
+        break
+      case 'token':
+        this.state.status = 'generating'
+        this.state.content += (data as TokenChunkData)?.text ?? ''
+        break
+      case 'citations':
+        this.state.sources = ensureFlatSources((data as CitationsChunkData)?.citations) ?? []
+        break
+      case 'done':
+        this.state.finalized = true
+        if (this.state.status !== 'error') this.state.status = 'complete'
+        break
+      case 'error':
+        this.state.status = 'error'
+        this.state.error = (data as ErrorChunkData)?.message ?? 'Unknown error'
+        this.state.sources = []
+        break
+      default:
+        break
+    }
+  }
+
+  getState(): MessageState {
+    return { ...this.state, sources: [...this.state.sources] }
+  }
+
+  /** The user stopped the stream: nothing was saved, so drop the sources. */
+  stop(): void {
+    if (this.state.finalized) return
+    this.state.status = 'stopped'
+    this.state.sources = []
+  }
+
+  reset(): void {
+    this.state = { ...INITIAL_STATE, timestamp: Date.now() }
+  }
+}
+
+/** Normalise backend citations (live or from a saved message) into source chunks. */
+export function ensureFlatSources(rawSources: RawCitationItem[] | undefined): NormalizedCitationItem[] | undefined {
+  if (!rawSources) return undefined
+  return rawSources.map((citation, index) => {
+    const title = citation.filename || citation.title || 'Tài liệu'
+    const text = citation.text || citation.content || ''
+    const chunkId = citation.chunk_id || citation.id || `chunk-${index}`
+    return {
+      id: chunkId,
+      chunk_id: chunkId,
+      number: citation.number ?? index + 1,
+      source: title,
+      title,
+      snippet: text,
+      content: text,
+      page_number: citation.page_start ?? undefined,
+      page_end: citation.page_end ?? undefined,
+      heading_path: citation.heading_path ?? [],
+      boxes: citation.boxes ?? [],
+      score: citation.score ?? 0,
+      document_id: citation.document_id,
+      chunk_index: citation.chunk_index ?? index,
+    }
+  })
+}
+
+export function createStreamingStateBuilder(): StreamingStateBuilder {
+  return new StreamingStateBuilder()
+}

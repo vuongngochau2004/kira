@@ -1,14 +1,15 @@
 import type { Metadata } from "next"
-import { Inter } from "next/font/google"
-import { Providers } from "./providers"
-import { ThemeScript } from "@/components/ThemeScript"
+import { Inter, JetBrains_Mono } from "next/font/google"
+import { Providers } from "@/app/providers"
+import { ThemeScript } from "@/components/common/ThemeScript"
 import "./globals.css"
 
-const inter = Inter({ subsets: ["latin"] })
+const inter = Inter({ subsets: ["latin", "vietnamese"], variable: "--font-inter" })
+const mono = JetBrains_Mono({ subsets: ["latin", "vietnamese"], variable: "--font-jetbrains" })
 
 export const metadata: Metadata = {
-  title: "K.I.R.A — Knowledge & Intelligent Robotic Assistant",
-  description: "AI Research Assistant with RAG and Knowledge Graph",
+  title: "KIRA",
+  description: "On-prem question answering over internal documents, with page-level citations",
 }
 
 export default function RootLayout({
@@ -17,11 +18,11 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="vi" suppressHydrationWarning>
+    <html lang="vi" suppressHydrationWarning className={`${inter.variable} ${mono.variable}`}>
       <head>
         <ThemeScript />
       </head>
-      <body className={inter.className} suppressHydrationWarning>
+      <body suppressHydrationWarning>
         <Providers>
           {children}
         </Providers>

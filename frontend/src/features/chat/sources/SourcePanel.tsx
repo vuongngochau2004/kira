@@ -1,0 +1,94 @@
+'use client'
+
+import { useEffect, useRef } from 'react'
+import { X } from 'lucide-react'
+import { IconButton } from '@/components/ui/icon-button'
+import { CitationPagePreview } from '@/features/chat/sources/CitationPagePreview'
+import { readableExcerpt } from '@/features/chat/sources/excerpt'
+import { useSourcesStore } from '@/features/chat/stores/sources-store'
+import { DocumentPreviewDialog } from '@/features/documents/components/DocumentPreviewDialog'
+import { useDocumentOpener } from '@/features/documents/hooks/use-document-opener'
+import { fileExtension } from '@/features/documents/file-types'
+import { cn } from '@/lib/utils'
+
+type Source = ReturnType<typeof useSourcesStore.getState>['sources'][number]
+
+function SourceCard({ source, active, onOpen }: { source: Source; active: boolean; onOpen: () => void }) {
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  }, [active])
+  const isPdf = fileExtension(source.title) === 'pdf'
+
+  return (
+    <article
+      ref={ref}
+      aria-current={active ? 'true' : undefined}
+      className={cn('scroll-mt-3 space-y-3 rounded-lg p-3 transition-colors', active ? 'bg-accent/60' : 'hover:bg-accent/30')}
+    >
+      <header className="flex items-center gap-2.5">
+        {source.number !== undefined && (
+          <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded bg-foreground/10 px-1 font-mono text-[11px] font-medium">
+            {source.number}
+          </span>
+        )}
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={source.title}>{source.title}</span>
+        {source.page !== undefined && <span className="shrink-0 font-mono text-[11px] text-muted-foreground">trang {source.page}</span>}
+      </header>
+      {source.headingPath.length > 0 && (
+        <p className="truncate text-[12px] text-muted-foreground" title={source.headingPath.join(' › ')}>
+          {source.headingPath.join(' › ')}
+        </p>
+      )}
+      {isPdf && source.document_id && (
+        <CitationPagePreview documentId={source.document_id} page={source.page} boxes={source.boxes} />
+      )}
+      {source.snippet.trim() && (
+        <p className="max-h-48 overflow-y-auto whitespace-pre-line break-words rounded-md bg-muted px-3 py-2.5 text-[13px] leading-relaxed text-foreground/85">
+          {readableExcerpt(source.snippet)}
+        </p>
+      )}
+      {source.document_id && (
+        <button type="button" onClick={onOpen} className="text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+          Mở tài liệu
+        </button>
+      )}
+    </article>
+  )
+}
+
+/** The sources of the answer in focus, in citation order; the clicked one is scrolled to and marked. */
+export function SourcePanel() {
+  const sources = useSourcesStore((state) => state.sources)
+  const activeSourceId = useSourcesStore((state) => state.activeSourceId)
+  const setOpen = useSourcesStore((state) => state.setIsOpen)
+  const opener = useDocumentOpener()
+
+  return (
+    <section aria-label="Nguồn trích dẫn" className="flex h-full min-w-0 flex-col bg-sidebar">
+      <div className="flex h-11 shrink-0 items-center justify-between border-b pl-4 pr-2">
+        <h2 className="text-[13px] font-medium">
+          Nguồn {sources.length > 0 && <span className="ml-1 font-mono text-[11px] text-muted-foreground">{sources.length}</span>}
+        </h2>
+        <IconButton label="Đóng panel nguồn" onClick={() => setOpen(false)}>
+          <X aria-hidden="true" />
+        </IconButton>
+      </div>
+      {sources.length === 0 ? (
+        <p className="px-4 py-10 text-center text-[13px] text-muted-foreground">Câu trả lời có trích dẫn sẽ hiện nguồn ở đây.</p>
+      ) : (
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
+          {sources.map((source) => (
+            <SourceCard
+              key={source.id}
+              source={source}
+              active={source.id === activeSourceId}
+              onOpen={() => source.document_id && opener.open({ id: source.document_id, filename: source.title, file_type: fileExtension(source.title) })}
+            />
+          ))}
+        </div>
+      )}
+      <DocumentPreviewDialog {...opener.previewProps} />
+    </section>
+  )
+}

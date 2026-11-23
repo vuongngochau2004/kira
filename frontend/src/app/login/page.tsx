@@ -11,7 +11,7 @@ export default function LoginPage() {
   }, [router])
 
   return (
-    <div className="min-h-screen bg-zinc-950 flex items-center justify-center text-zinc-500 text-xs">
+    <div className="flex min-h-dvh items-center justify-center bg-background text-[13px] text-muted-foreground">
       Đang tải...
     </div>
   )

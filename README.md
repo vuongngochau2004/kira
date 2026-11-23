@@ -1,104 +1,49 @@
-# KIRA: Knowledge-based Intelligent Retrieval Assistant
+# KIRA
 
-Private document Q&A with hybrid retrieval and citation-aware streaming chat, built for Vietnamese documents.
+On-prem document Q&A for Vietnamese internal documents. Users upload scanned or digital PDFs and DOCX files,
+KIRA ingests them, and answers questions with citations that point to the exact page. Every model runs on the
+organization's own servers; no document text leaves the deployment.
 
-[Vuong Ngoc Hau](https://github.com/vuongngochau2004)
+> **Status: rebuild in progress** on branch `rebuild/v2`. Upload, structured ingestion, hybrid search and
+> streaming answers with page-level citations work end to end, and an evaluation harness measures them. OCR for
+> scanned pages needs a PaddleOCR server.
+> The design and the phase plan are in [docs/kira-repositioning.md](docs/kira-repositioning.md). The previous
+> system is tagged `pre-rebuild`.
 
-<img src="docs/assets/kira-chat.svg" alt="KIRA chat interface" width="850" />
+## Stack
 
-## Features
+| Layer | Technology |
+|---|---|
+| Backend | FastAPI, Python 3.12, SQLAlchemy asyncio, Alembic, Celery + Redis |
+| Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS |
+| Storage | PostgreSQL 16, Qdrant, MinIO |
+| Models (self-hosted) | TEI: `BAAI/bge-m3` embeddings, `BAAI/bge-reranker-v2-m3` reranker; PaddleOCR; an OpenAI-compatible LLM (vLLM, llama.cpp) |
 
-- Upload PDF/DOCX/PPTX/TXT; documents are processed in the background (extract, chunk, embed, index).
-- Hybrid retrieval: dense vectors (Qdrant) + BM25, fused with RRF and optional LLM reranking.
-- Streaming chat (SSE) with citations that link back to the source chunks.
-- Multi-user: JWT authentication, per-user documents, conversations and retrieval.
-- Built-in RAG evaluation with DeepEval.
+## Quickstart
 
-## Pipeline
-
-<img src="docs/assets/kira-architecture.svg" alt="KIRA pipeline" width="850" />
-
-Upload flow: `Upload -> MinIO -> Celery worker -> Extract / Clean / Chunk -> Embed -> Qdrant + PostgreSQL`
-
-Chat flow: `Query -> Intent routing -> Dense + BM25 -> RRF -> (Rerank) -> LLM -> Answer + citations`
-
-See [System Architecture](docs/system-architecture.md) for the module layout and design rules.
-
-## Installation
-
-Requirements: Python 3.12+, Node.js 20+, Docker, an LLM API key, and an embedding API.
-
-- ### Infrastructure
-```bash
-git clone https://github.com/vuongngochau2004/kira.git
-cd kira
-docker compose up -d        # PostgreSQL, Qdrant, MinIO, Redis
-```
-
-- ### Environment
-```bash
-cp .env.example .env
-```
-Set at least `JWT_SECRET_KEY`, `GLM_API_KEY` (or another `LLM_PROVIDER`), and `EMBEDDING_BASE_URL`. The embedding dimension (`EMBEDDING_DIM`, default `1024`) must match Qdrant.
-
-- ### Backend
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-```
-
-- ### Frontend
-```bash
-cd frontend
-npm install --legacy-peer-deps
-```
-
-## Usage
-
-Run each service in its own terminal, from the root of the repo.
-
-- ### Backend
-```bash
-python -m src.server.main
-```
-API at http://localhost:8006, interactive docs at http://localhost:8006/docs.
-
-- ### Document worker
-```bash
-celery -A src.worker.celery_app.celery_app worker --loglevel=info --concurrency=2
-```
-Required for uploads to be processed.
-
-- ### Frontend
-```bash
-cd frontend
-npm run dev
-```
-Open http://localhost:3001, register an account, upload a document, then ask questions.
-
-`make help` lists shortcuts such as `make dev-backend`, `make dev-worker` and `make dev-frontend`.
-
-- ### Interface
-
-| Chat with citations | Document upload |
-|:---:|:---:|
-| <img src="docs/assets/kira-chat.svg" alt="Chat" width="420" /> | <img src="docs/assets/kira-upload.svg" alt="Upload" width="420" /> |
-
-## Evaluation
+Requirements: Docker, Python 3.12 with [uv](https://docs.astral.sh/uv/), Node.js 20, and reachable TEI and
+PaddleOCR servers and an OpenAI-compatible LLM server (see `.env.example`).
 
 ```bash
-make eval-rag USER_ID=<uuid> DATASET=docs/examples/evaluation/golden_sample.json
+cp .env.example .env          # set JWT_SECRET_KEY and the TEI / OCR URLs
+make infra                    # Postgres, Qdrant, MinIO, Redis
+make install                  # backend (uv) + frontend (npm)
+make dev-backend              # API on http://localhost:8006 (docs at /docs)
+make dev-worker               # Celery worker for document ingestion
+make dev-frontend             # web app on http://localhost:3001
 ```
-Reports are saved to `reports/evaluation/`.
 
-## Documentation
+PDFs are read with PyMuPDF; scanned pages (and pages whose text layer is damaged) go through PaddleOCR, so most
+real administrative documents need the OCR server.
 
-- [System Architecture](docs/system-architecture.md)
-- [Deployment Guide](docs/deployment-guide.md)
-- [Document Processing Pipeline](docs/high-accuracy-document-processing-pipeline.md)
-- [Project Overview](docs/project-overview.md)
-- [Code Standards](docs/code-standards.md)
+## Deployment and evaluation
 
-## License
+- [docs/deployment.md](docs/deployment.md): Docker deployment, with the model servers on the same GPU machine
+  (`make deploy-onprem`) or on existing servers (`make deploy`), production checks, offline models, the OCR
+  server contract.
+- [eval/README.md](eval/README.md): the golden set and `make eval-docs`, which measures retrieval recall,
+  citation precision, answer correctness, "not found" accuracy and latency.
 
-To be added.
+## Development
+
+`make help` lists every command. Checks to run before committing are in [CLAUDE.md](CLAUDE.md).

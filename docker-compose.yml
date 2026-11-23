@@ -2,9 +2,9 @@
 # Usage: docker compose up -d
 
 services:
-  # ===== PostgreSQL with pgvector =====
+  # ===== PostgreSQL =====
   postgres:
-    image: pgvector/pgvector:pg16
+    image: postgres:16-alpine
     container_name: kira-simple-postgres
     restart: unless-stopped
     ports:
@@ -15,7 +15,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-kira_dev}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./migrations:/docker-entrypoint-initdb.d:ro  # Run migrations on init
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kira} -d ${POSTGRES_DB:-kira_dev}"]
       interval: 10s
@@ -24,7 +23,7 @@ services:
 
   # ===== Qdrant (Vector DB) =====
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.19.0  # matches qdrant-client 1.19; hybrid queries need >= 1.10
     container_name: kira-simple-qdrant
     restart: unless-stopped
     ports:
@@ -40,7 +39,7 @@ services:
 
   # ===== MinIO (Object Storage) =====
   minio:
-    image: minio/minio:latest
+    image: pgsty/minio:latest
     container_name: kira-simple-minio
     restart: unless-stopped
     ports:
@@ -73,6 +72,76 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # ===== Application (profile "app"; started by `make deploy`) =====
+  # Infra-only `docker compose up -d` (make infra) is unaffected by these services.
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: kira-backend:latest
+    container_name: kira-simple-api
+    restart: unless-stopped
+    profiles: ["app"]
+    env_file: .env
+    environment: &backend-env
+      DEBUG: ${DEPLOY_DEBUG:-false}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: "6333"
+      MINIO_ENDPOINT: minio:9000
+      OCR_BASE_URL: ${DEPLOY_OCR_BASE_URL:-http://host.docker.internal:8889}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # reach host-only services (OCR, TEI)
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      qdrant: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8006/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: kira-backend:latest
+    container_name: kira-simple-worker
+    restart: unless-stopped
+    profiles: ["app"]
+    command: >
+      celery -A kira.worker.celery_app worker
+      --loglevel=info --concurrency=${CELERY_WORKER_CONCURRENCY:-1}
+    env_file: .env
+    environment: *backend-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      api: { condition: service_started }
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        KIRA_API_URL: http://api:8006
+    image: kira-frontend:latest
+    container_name: kira-simple-frontend
+    restart: unless-stopped
+    profiles: ["app"]
+    ports:
+      - "${DEPLOY_FRONTEND_PORT:-3002}:3000"  # 3002 so it can run beside `npm run dev` on 3001
+    environment:
+      KIRA_API_URL: http://api:8006
+    depends_on:
+      api: { condition: service_healthy }
 
 volumes:
   postgres_data:
