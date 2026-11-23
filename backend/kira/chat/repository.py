@@ -1,13 +1,12 @@
 """SQLAlchemy persistence operations for chat conversations."""
 
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kira.db.models import Conversation, Message
+from kira.db.models import Conversation, Message, utc_now
 
 
 async def create_conversation(
@@ -68,7 +67,7 @@ async def create_message(
         .where(Conversation.id == conversation_id)
         .values(
             message_count=Conversation.message_count + 1,
-            last_message_at=datetime.utcnow(),
+            last_message_at=utc_now(),
         )
     )
     if commit:
@@ -169,3 +168,15 @@ __all__ = [
     "get_recent_owned_messages",
     "list_conversations",
 ]
+
+
+async def soft_delete_conversation(conversation_id: UUID, db: AsyncSession) -> bool:
+    """Set ``deleted_at``; False when the conversation is already gone."""
+    result = await db.execute(
+        update(Conversation)
+        .where(Conversation.id == conversation_id, Conversation.deleted_at.is_(None))
+        .values(deleted_at=utc_now())
+        .returning(Conversation.id)
+    )
+    await db.commit()
+    return result.scalar_one_or_none() is not None

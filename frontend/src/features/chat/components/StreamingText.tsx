@@ -53,12 +53,6 @@ const StreamingContent = memo(({ content }: { content: string }) => {
           animation: 'cursor-blink 1s step-end infinite',
         }}
       />
-      <style jsx>{`
-        @keyframes cursor-blink {
-          0%, 49% { opacity: 1; }
-          50%, 100% { opacity: 0; }
-        }
-      `}</style>
     </div>
   )
 })

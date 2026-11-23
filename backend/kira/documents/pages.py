@@ -1,6 +1,7 @@
-"""Page information and page images of a user's document, for citation previews."""
+"""A user's stored document: page information, page images (citation previews) and the original file."""
 
 import asyncio
+import mimetypes
 from dataclasses import asdict
 from uuid import UUID
 
@@ -9,15 +10,8 @@ import pymupdf
 from kira.documents.ingest import model_key
 from kira.documents.ingestion.model import DocumentModel
 from kira.documents.repository import DocumentRepository
+from kira.documents.schemas import DocumentNotFoundError, PageNotAvailableError, StoredFile
 from kira.providers.storage import MinioStorage
-
-
-class DocumentNotFoundError(Exception):
-    """No such document for this user."""
-
-
-class PageNotAvailableError(Exception):
-    """The document is not a PDF or has no such page."""
 
 
 def _render(data: bytes, page: int, zoom: float) -> bytes:
@@ -55,3 +49,13 @@ class DocumentPages:
             raise PageNotAvailableError("only PDF documents have page images")
         data = await self.storage.download(document.storage_path)
         return await asyncio.to_thread(_render, data, page, zoom)
+
+    async def original(self, document_id: UUID, user_id: UUID) -> StoredFile:
+        """The uploaded file as the user sent it."""
+        document = await self._document(document_id, user_id)
+        media_type, _ = mimetypes.guess_type(document.filename)
+        return StoredFile(
+            filename=document.filename,
+            data=await self.storage.download(document.storage_path),
+            media_type=media_type or "application/octet-stream",
+        )

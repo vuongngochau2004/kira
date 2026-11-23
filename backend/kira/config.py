@@ -83,7 +83,6 @@ class Settings(BaseSettings):
     tei_embed_batch_size: int = Field(default=32, ge=1, le=256)
     tei_timeout_seconds: float = Field(default=60.0, gt=0)
     tei_rerank_base_url: str = ""  # empty: reranker is served by TEI_BASE_URL (gateway)
-    tei_reranker_model: str = "BAAI/bge-reranker-v2-m3"
 
     # ----- Self-hosted LLM (OpenAI-compatible, base URL ends with /v1) -----
     llm_base_url: str = Field(

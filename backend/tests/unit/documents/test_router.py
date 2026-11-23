@@ -8,7 +8,13 @@ from fastapi.testclient import TestClient
 from kira.auth.dependencies import get_current_user
 from kira.db.session import get_session
 from kira.documents import router as documents_router
-from kira.documents.pages import PageNotAvailableError
+from kira.documents.schemas import (
+    CleanupReport,
+    DocumentConflictError,
+    DocumentNotFoundError,
+    PageNotAvailableError,
+    StoredFile,
+)
 
 USER = SimpleNamespace(id=uuid.uuid4())
 DOC = uuid.uuid4()
@@ -22,6 +28,20 @@ class FakePages:
         if page > 1:
             raise PageNotAvailableError("page 2 of 1")
         return b"\x89PNG-image"
+
+    async def original(self, document_id: uuid.UUID, user_id: uuid.UUID) -> StoredFile:
+        return StoredFile("Quyết định 1280.pdf", b"%PDF", "application/pdf")
+
+
+class FakeLifecycle:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error, self.calls = error, []
+
+    async def execute(self, document_id: uuid.UUID, user_id: uuid.UUID) -> CleanupReport:
+        self.calls.append((document_id, user_id))
+        if self.error:
+            raise self.error
+        return CleanupReport({"minio": "timeout"})
 
 
 class FakeRepository:
@@ -39,7 +59,8 @@ def _client(monkeypatch, document: Any = None) -> tuple[TestClient, FakeReposito
     repository = FakeRepository(document)
     monkeypatch.setattr(documents_router, "document_pages_service", lambda db: FakePages())
     monkeypatch.setattr(documents_router, "document_repository", lambda db: repository)
-    monkeypatch.setattr(documents_router, "_enqueue_document_indexing", lambda d, u: "task-1")
+    monkeypatch.setattr(documents_router, "_enqueue_index", lambda d, u: "task-1")
+    monkeypatch.setattr(documents_router, "_enqueue_parse", lambda d, u: "task-parse")
     app = FastAPI()
     app.include_router(documents_router.router, prefix="/documents")
     app.dependency_overrides[get_current_user] = lambda: USER
@@ -90,3 +111,53 @@ def test_reindex_refuses_active_or_unparsed_documents(monkeypatch) -> None:
 
     client, _ = _client(monkeypatch, None)
     assert client.post(f"/documents/{DOC}/reindex").status_code == 404
+
+
+def test_process_queues_parsing_unless_the_document_is_busy(monkeypatch) -> None:
+    client, repository = _client(monkeypatch, SimpleNamespace(id=DOC, status="failed"))
+    response = client.post(f"/documents/{DOC}/process")
+    assert response.json()["processing_task_id"] == "task-parse"
+    assert repository.task_ids == ["task-parse"]
+
+    client, _ = _client(monkeypatch, SimpleNamespace(id=DOC, status="uploading"))
+    assert client.post(f"/documents/{DOC}/process").status_code == 409
+
+
+def test_malformed_document_ids_are_rejected_not_500(monkeypatch) -> None:
+    client, _ = _client(monkeypatch)
+    assert client.get("/documents/not-a-uuid").status_code == 422
+    assert client.delete("/documents/not-a-uuid").status_code == 422
+
+
+def test_download_encodes_a_vietnamese_file_name(monkeypatch) -> None:
+    client, _ = _client(monkeypatch)
+
+    response = client.get(f"/documents/{DOC}/download")
+
+    assert response.status_code == 200 and response.content == b"%PDF"
+    assert response.headers["content-disposition"] == (
+        "inline; filename*=UTF-8''Quy%E1%BA%BFt%20%C4%91%E1%BB%8Bnh%201280.pdf"
+    )
+
+
+def test_cancel_and_delete_map_service_errors(monkeypatch) -> None:
+    client, _ = _client(monkeypatch)
+    cases = [
+        ("cancel_document_service", "post", "cancel", None, 200),
+        ("cancel_document_service", "post", "cancel", DocumentNotFoundError(), 404),
+        ("cancel_document_service", "post", "cancel", DocumentConflictError("done"), 409),
+        ("delete_document_service", "delete", "", None, 200),
+        ("delete_document_service", "delete", "", DocumentNotFoundError(), 404),
+    ]
+    for factory, method, action, error, expected in cases:
+        service = FakeLifecycle(error)
+        monkeypatch.setattr(documents_router, factory, lambda db, s=service: s)
+        url = f"/documents/{DOC}/{action}".rstrip("/")
+        response = getattr(client, method)(url)
+        assert response.status_code == expected, (factory, error)
+        assert service.calls == [(DOC, USER.id)]
+
+    cancel = FakeLifecycle()
+    monkeypatch.setattr(documents_router, "cancel_document_service", lambda db: cancel)
+    body = client.post(f"/documents/{DOC}/cancel").json()
+    assert body["status"] == "cancelled" and body["cleanup_errors"] == {"minio": "timeout"}

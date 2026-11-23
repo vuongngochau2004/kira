@@ -6,7 +6,8 @@ import pytest
 
 from kira.documents.ingest import model_key
 from kira.documents.ingestion.model import DocumentModel, Page
-from kira.documents.pages import DocumentNotFoundError, DocumentPages, PageNotAvailableError
+from kira.documents.pages import DocumentPages
+from kira.documents.schemas import DocumentNotFoundError, PageNotAvailableError
 
 DOC, USER = uuid.uuid4(), uuid.uuid4()
 
@@ -36,7 +37,11 @@ class FakeStorage:
 
 def _document(file_type: str = "pdf", parser_version: int | None = 1) -> SimpleNamespace:
     return SimpleNamespace(
-        id=DOC, storage_path="u/a.pdf", file_type=file_type, parser_version=parser_version
+        id=DOC,
+        filename="Quy chế.pdf",
+        storage_path="u/a.pdf",
+        file_type=file_type,
+        parser_version=parser_version,
     )
 
 
@@ -87,3 +92,15 @@ async def test_render_rejects_missing_pages_and_non_pdf_files(document: object, 
 async def test_documents_of_other_users_are_not_found() -> None:
     with pytest.raises(DocumentNotFoundError):
         await DocumentPages(FakeRepository(None), FakeStorage({})).list(DOC, USER)
+
+
+async def test_original_returns_the_upload_with_its_name_and_type() -> None:
+    stored = await DocumentPages(
+        FakeRepository(_document()), FakeStorage({"u/a.pdf": b"%PDF"})
+    ).original(DOC, USER)
+
+    assert (stored.filename, stored.data, stored.media_type) == (
+        "Quy chế.pdf",
+        b"%PDF",
+        "application/pdf",
+    )

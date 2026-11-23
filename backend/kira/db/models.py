@@ -1,7 +1,7 @@
 """SQLAlchemy ORM models with soft delete and performance optimizations."""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import BigInteger, ForeignKey, Index, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -9,6 +9,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from kira.constants import DocumentStatus, UserRole
 from kira.db.session import Base
+
+
+def utc_now() -> datetime:
+    """Naive UTC: the timestamp columns are TIMESTAMP WITHOUT TIME ZONE (asyncpg rejects aware values)."""
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class User(Base):
@@ -35,7 +40,7 @@ class User(Base):
         server_default=text("true"),
     )
     created_at: Mapped[datetime] = mapped_column(
-        default=datetime.utcnow,
+        default=utc_now,
         server_default=text("NOW()"),
     )
     deleted_at: Mapped[datetime | None] = mapped_column(nullable=True)  # Soft delete
@@ -94,13 +99,13 @@ class Document(Base):
     ocr_page_count: Mapped[int | None] = mapped_column(nullable=True)
     parser_version: Mapped[int | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        default=datetime.utcnow,
+        default=utc_now,
         server_default=text("NOW()"),
     )
     updated_at: Mapped[datetime] = mapped_column(
-        default=datetime.utcnow,
+        default=utc_now,
         server_default=text("NOW()"),
-        onupdate=datetime.utcnow,
+        onupdate=utc_now,
     )
     deleted_at: Mapped[datetime | None] = mapped_column(nullable=True)  # Soft delete
 
@@ -167,7 +172,7 @@ class DocumentChunk(Base):
         nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
-        default=datetime.utcnow,
+        default=utc_now,
         server_default=text("NOW()"),
     )
 
@@ -207,7 +212,7 @@ class Conversation(Base):
     )
     last_message_at: Mapped[datetime | None] = mapped_column(nullable=True)  # For sorting
     created_at: Mapped[datetime] = mapped_column(
-        default=datetime.utcnow,
+        default=utc_now,
         server_default=text("NOW()"),
     )
     deleted_at: Mapped[datetime | None] = mapped_column(nullable=True)  # Soft delete
@@ -266,7 +271,7 @@ class Message(Base):
         server_default=text("'{}'::jsonb"),
     )
     created_at: Mapped[datetime] = mapped_column(
-        default=datetime.utcnow,
+        default=utc_now,
         server_default=text("NOW()"),
     )
 

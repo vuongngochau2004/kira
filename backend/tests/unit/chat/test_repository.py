@@ -20,3 +20,19 @@ async def test_answer_metadata_is_stored_and_unknown_keys_are_dropped() -> None:
 
     assert message.meta_data == {"search_query": "thời hạn", "sources": 2, "uncited": False}
     assert message.sources == [{"number": 1}]
+
+
+async def test_soft_delete_conversation_writes_naive_utc() -> None:
+    """Columns are TIMESTAMP WITHOUT TIME ZONE: an aware datetime made asyncpg reject the delete."""
+    from kira.chat.repository import soft_delete_conversation
+
+    session = AsyncMock()
+    session.execute.return_value = MagicMock(
+        scalar_one_or_none=MagicMock(return_value=uuid.uuid4())
+    )
+
+    assert await soft_delete_conversation(uuid.uuid4(), session) is True
+
+    params = session.execute.await_args.args[0].compile().params
+    assert params["deleted_at"].tzinfo is None
+    session.commit.assert_awaited_once()

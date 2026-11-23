@@ -1,179 +1,31 @@
-"""Data Transfer Objects for Document module."""
+"""Errors and results of document operations."""
 
-from dataclasses import dataclass
-from typing import Any
-from uuid import UUID
+from dataclasses import dataclass, field
 
 
-@dataclass(frozen=True)
-class UploadDocumentRequest:
-    """Request DTO for document upload."""
+class DocumentNotFoundError(Exception):
+    """No such document for this user."""
 
-    file_name: str
-    user_id: UUID | str
-    file_type: str
-    file_content: bytes | None = None
-    file_path: str | None = None
-    file_size: int | None = None
-    content_type: str | None = None
+
+class DocumentConflictError(Exception):
+    """The document's state does not allow the operation (the message says why)."""
+
+
+class PageNotAvailableError(Exception):
+    """The document is not a PDF or has no such page."""
 
 
 @dataclass(frozen=True)
-class DeleteDocumentRequest:
-    """Request DTO for document deletion."""
-
-    document_id: UUID
-    user_id: UUID | str
-
-
-@dataclass(frozen=True)
-class CancelDocumentRequest:
-    """Request DTO for document cancellation."""
-
-    document_id: UUID
-    user_id: UUID | str
-
-
-@dataclass(frozen=True)
-class ListDocumentsRequest:
-    """Request DTO for listing documents."""
-
-    user_id: UUID | str
-    status: str | None = None
-    limit: int = 100
-    offset: int = 0
-
-
-@dataclass(frozen=True)
-class GetDocumentRequest:
-    """Request DTO for fetching a document."""
-
-    document_id: UUID
-    user_id: UUID | str
-
-
-@dataclass(frozen=True)
-class DownloadDocumentRequest:
-    """Request DTO for downloading a document."""
-
-    document_id: UUID
-    user_id: UUID | str
-
-
-@dataclass(frozen=True)
-class GetDocumentChunksRequest:
-    """Request DTO for fetching document chunks."""
-
-    document_id: UUID
-    user_id: UUID | str
-
-
-@dataclass(frozen=True)
-class DocumentUploadResult:
-    """Result DTO for document upload."""
-
-    document_id: UUID
-    status: str
-    message: str
-    storage_path: str | None = None
-    metadata: dict[str, Any] | None = None
-    document: Any | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary for API responses."""
-        return {
-            "document_id": str(self.document_id),
-            "status": self.status,
-            "message": self.message,
-            "storage_path": self.storage_path,
-            "metadata": self.metadata,
-        }
-
-
-@dataclass(frozen=True)
-class DocumentDeleteResult:
-    """Result DTO for document deletion."""
-
-    document_id: UUID
-    success: bool
-    message: str
-
-    def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary for API responses."""
-        return {
-            "document_id": str(self.document_id),
-            "success": self.success,
-            "message": self.message,
-        }
-
-
-@dataclass(frozen=True)
-class DocumentCancelResult:
-    """Result DTO for document cancellation."""
-
-    document_id: UUID
-    success: bool
-    message: str
-    status: str | None = None
-    cleanup_errors: dict[str, str] | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary for API responses."""
-        return {
-            "document_id": str(self.document_id),
-            "success": self.success,
-            "message": self.message,
-            "status": self.status,
-            "cleanup_errors": self.cleanup_errors,
-        }
-
-
-@dataclass(frozen=True)
-class DocumentListResult:
-    """Result DTO for document listing."""
-
-    documents: list[Any]
-    total: int
-    limit: int
-    offset: int
-
-
-@dataclass(frozen=True)
-class DocumentGetResult:
-    """Result DTO for document fetching."""
-
-    document: Any | None
-
-
-@dataclass(frozen=True)
-class DocumentDownloadResult:
-    """Result DTO for document download."""
+class StoredFile:
+    """The original upload of a document."""
 
     filename: str
-    file_bytes: bytes
+    data: bytes
     media_type: str
 
 
 @dataclass(frozen=True)
-class DocumentChunksResult:
-    """Result DTO for document chunks."""
+class CleanupReport:
+    """External data that could not be removed, by target (``qdrant``, ``minio``, ``minio-model``)."""
 
-    chunks: list[Any]
-
-
-__all__ = [
-    "UploadDocumentRequest",
-    "CancelDocumentRequest",
-    "DeleteDocumentRequest",
-    "ListDocumentsRequest",
-    "GetDocumentRequest",
-    "DownloadDocumentRequest",
-    "GetDocumentChunksRequest",
-    "DocumentUploadResult",
-    "DocumentCancelResult",
-    "DocumentDeleteResult",
-    "DocumentListResult",
-    "DocumentGetResult",
-    "DocumentDownloadResult",
-    "DocumentChunksResult",
-]
+    errors: dict[str, str] = field(default_factory=dict)

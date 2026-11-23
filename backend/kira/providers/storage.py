@@ -1,242 +1,68 @@
-"""MinIO object storage: client helpers and the MinioStorage used by features."""
+"""MinIO object storage. The MinIO client is blocking, so every call runs in a worker thread."""
 
+import asyncio
 import io
-from datetime import timedelta
-from pathlib import Path
+from functools import cached_property
 
 from minio import Minio
+from minio.error import S3Error
 
 from kira.config import settings
 
-# Singleton client
-_minio_client: Minio | None = None
 
+class MinioStorage:
+    """Objects of one bucket (``MINIO_BUCKET``), created on first use."""
 
-def get_client() -> Minio:
-    """Get MinIO client singleton."""
-    global _minio_client
-    if _minio_client is None:
-        _minio_client = Minio(
+    def __init__(self, bucket: str | None = None):
+        self.bucket = bucket or settings.minio_bucket
+        self._bucket_ready = False
+
+    @cached_property
+    def _client(self) -> Minio:
+        return Minio(
             endpoint=settings.minio_endpoint,
             access_key=settings.minio_access_key,
             secret_key=settings.minio_secret_key,
             secure=settings.minio_secure,
         )
-        # Ensure bucket exists
-        _ensure_bucket()
-    return _minio_client
 
+    def _ensure_bucket(self) -> None:
+        if not self._bucket_ready:
+            if not self._client.bucket_exists(self.bucket):
+                self._client.make_bucket(self.bucket)
+            self._bucket_ready = True
 
-def _ensure_bucket() -> None:
-    """Ensure default bucket exists."""
-    client = get_client()
-    try:
-        if not client.bucket_exists(settings.minio_bucket):
-            client.make_bucket(settings.minio_bucket)
-    except Exception:
-        pass
+    def _put(self, key: str, data: bytes, content_type: str) -> None:
+        self._ensure_bucket()
+        self._client.put_object(
+            self.bucket, key, io.BytesIO(data), length=len(data), content_type=content_type
+        )
 
-
-def upload_file(
-    file_path: str | Path,
-    object_name: str,
-    bucket_name: str | None = None,
-    content_type: str | None = None,
-) -> bool:
-    """Upload a file to MinIO.
-
-    Args:
-        file_path: Local file path to upload
-        object_name: Object name in MinIO
-        bucket_name: Bucket name (uses default if not specified)
-        content_type: MIME type of the file
-
-    Returns:
-        True if successful
-    """
-    client = get_client()
-    bucket = bucket_name or settings.minio_bucket
-
-    client.fput_object(
-        bucket_name=bucket,
-        object_name=object_name,
-        file_path=str(file_path),
-        content_type=content_type,
-    )
-
-    return True
-
-
-def upload_bytes(
-    data: bytes,
-    object_name: str,
-    bucket_name: str | None = None,
-    content_type: str | None = None,
-) -> bool:
-    """Upload bytes to MinIO.
-
-    Args:
-        data: Bytes to upload
-        object_name: Object name in MinIO
-        bucket_name: Bucket name (uses default if not specified)
-        content_type: MIME type of the data
-
-    Returns:
-        True if successful
-    """
-    client = get_client()
-    bucket = bucket_name or settings.minio_bucket
-
-    client.put_object(
-        bucket_name=bucket,
-        object_name=object_name,
-        data=io.BytesIO(data),
-        length=len(data),
-        content_type=content_type,
-    )
-
-    return True
-
-
-def download_file(
-    object_name: str,
-    file_path: str | Path,
-    bucket_name: str | None = None,
-) -> None:
-    """Download a file from MinIO.
-
-    Args:
-        object_name: Object name in MinIO
-        file_path: Local file path to save
-        bucket_name: Bucket name (uses default if not specified)
-    """
-    client = get_client()
-    bucket = bucket_name or settings.minio_bucket
-
-    client.fget_object(
-        bucket_name=bucket,
-        object_name=object_name,
-        file_path=str(file_path),
-    )
-
-
-def download_bytes(
-    object_name: str,
-    bucket_name: str | None = None,
-) -> bytes:
-    """Download bytes from MinIO.
-
-    Args:
-        object_name: Object name in MinIO
-        bucket_name: Bucket name (uses default if not specified)
-
-    Returns:
-        File content as bytes
-    """
-    client = get_client()
-    bucket = bucket_name or settings.minio_bucket
-
-    response = client.get_object(bucket_name=bucket, object_name=object_name)
-    data = response.read()
-    response.close()
-    response.release_conn()
-
-    return data
-
-
-def delete_file(
-    object_name: str,
-    bucket_name: str | None = None,
-) -> None:
-    """Delete a file from MinIO.
-
-    Args:
-        object_name: Object name in MinIO
-        bucket_name: Bucket name (uses default if not specified)
-    """
-    client = get_client()
-    bucket = bucket_name or settings.minio_bucket
-
-    client.remove_object(bucket_name=bucket, object_name=object_name)
-
-
-def get_presigned_url(
-    object_name: str,
-    expires: int = 3600,
-    bucket_name: str | None = None,
-) -> str:
-    """Generate a presigned URL for download.
-
-    Args:
-        object_name: Object name in MinIO
-        expires: URL expiration time in seconds
-        bucket_name: Bucket name (uses default if not specified)
-
-    Returns:
-        Presigned URL string
-    """
-    client = get_client()
-    bucket = bucket_name or settings.minio_bucket
-
-    return client.presigned_get_object(
-        bucket_name=bucket,
-        object_name=object_name,
-        expires=timedelta(seconds=expires),
-    )
-
-
-def file_exists(
-    object_name: str,
-    bucket_name: str | None = None,
-) -> bool:
-    """Check if a file exists in MinIO.
-
-    Args:
-        object_name: Object name in MinIO
-        bucket_name: Bucket name (uses default if not specified)
-
-    Returns:
-        True if file exists
-    """
-    client = get_client()
-    bucket = bucket_name or settings.minio_bucket
-
-    try:
-        client.stat_object(bucket_name=bucket, object_name=object_name)
-        return True
-    except Exception:
-        return False
-
-
-async def close() -> None:
-    """Close MinIO client connection."""
-    global _minio_client
-    _minio_client = None
-
-
-class MinioStorage:
-    """Adapter for MinIO Object Storage."""
+    def _get(self, key: str) -> bytes:
+        try:
+            response = self._client.get_object(self.bucket, key)
+        except S3Error as exc:
+            if exc.code == "NoSuchKey":
+                raise FileNotFoundError(f"{key} is not in bucket {self.bucket}") from exc
+            raise
+        try:
+            return response.read()
+        finally:
+            response.close()
+            response.release_conn()
 
     async def upload(
-        self,
-        key: str,
-        data: bytes,
-        content_type: str = "application/octet-stream",
-    ) -> str:
-        """Upload file to MinIO and return presigned URL."""
-        upload_bytes(data, object_name=key, content_type=content_type)
-        return get_presigned_url(object_name=key)
+        self, key: str, data: bytes, content_type: str = "application/octet-stream"
+    ) -> None:
+        await asyncio.to_thread(self._put, key, data, content_type)
 
     async def download(self, key: str) -> bytes:
-        """Download bytes from MinIO."""
-        if not file_exists(object_name=key):
-            raise FileNotFoundError(f"File {key} not found in MinIO storage.")
-        return download_bytes(object_name=key)
+        """The object's bytes; ``FileNotFoundError`` when it does not exist."""
+        return await asyncio.to_thread(self._get, key)
 
     async def delete(self, key: str) -> None:
-        """Delete object from MinIO."""
-        delete_file(object_name=key)
+        """Remove an object; removing a missing object is not an error."""
+        await asyncio.to_thread(self._client.remove_object, self.bucket, key)
 
-    async def exists(self, key: str) -> bool:
-        """Check if object exists in MinIO."""
-        return file_exists(object_name=key)
+    async def health_check(self) -> bool:
+        return await asyncio.to_thread(self._client.bucket_exists, self.bucket)

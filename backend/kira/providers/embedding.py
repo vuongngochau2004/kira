@@ -37,7 +37,6 @@ class TEIEmbedding:
         base_url: str | None = None,
         api_key: str | None = None,
         model: str | None = None,
-        embedding_dim: int | None = None,
         timeout: float | None = None,
         batch_size: int | None = None,
     ):
@@ -47,14 +46,12 @@ class TEIEmbedding:
             base_url: TEI server base URL
             api_key: Bearer token for authentication
             model: Model name (e.g. BAAI/bge-m3)
-            embedding_dim: Expected embedding dimension (default: 1024)
             timeout: Per-request timeout in seconds (default: settings.tei_timeout_seconds)
             batch_size: Texts per request (default: settings.tei_embed_batch_size)
         """
         self._base_url = (base_url or settings.tei_base_url).rstrip("/")
         self._api_key = api_key or settings.tei_api_key
         self._model = model or settings.tei_embedding_model
-        self._dimension = embedding_dim or settings.tei_embedding_dim
         self._timeout = timeout or settings.tei_timeout_seconds
         self._batch_size = batch_size or settings.tei_embed_batch_size
 
@@ -151,8 +148,3 @@ class TEIEmbedding:
         except httpx.HTTPError:
             return False
         return status == 200
-
-    @property
-    def dimension(self) -> int:
-        """Return embedding vector dimension."""
-        return self._dimension

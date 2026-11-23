@@ -51,11 +51,12 @@ kira/
   worker.py        Celery app (+ CeleryTaskQueue for revoking tasks)
   constants.py     enums (DocumentStatus, MessageRole, UserRole) and shared constants
   core/            technical helpers without business logic (logging, health, cors, errors, tracing)
-  db/              session.py, models.py (all ORM), queries.py, migrate.py, migrations/ (Alembic)
+  db/              session.py, models.py (all ORM, utc_now), migrate.py, migrations/ (Alembic)
   providers/       embedding.py (TEI), rerank.py (TEI), llm.py (OpenAI-compatible), ocr.py (PaddleOCR), storage.py (MinIO),
                    vector_store.py (Qdrant: dense + sparse named vectors, hybrid RRF query)
   auth/            login/register/JWT cookie/rate limit
-  documents/       upload/list/delete/cancel, ingest.py (ParseDocument, IndexDocument), tasks.py, cli.py (reindex)
+  documents/       upload.py, delete.py, cancel.py, pages.py (page info, page images, original file),
+                   ingest.py (ParseDocument, IndexDocument), tasks.py, cli.py (reindex), schemas.py (errors)
     ingestion/     model.py (DocumentModel), pdf.py, office.py, layout.py, headings.py, quality.py, chunk.py
   search/          sparse.py (Vietnamese BM25 vectors), service.py (SearchDocuments), router (POST /search)
   chat/            answer.py (AnswerQuestion workflow), citations.py (marker check), prompts.py, sse.py,
@@ -71,7 +72,7 @@ Every feature uses the same file names where they apply:
 | `router.py` | HTTP endpoints only: parse request, call a service, return a response |
 | `service.py` or one file per operation (`upload.py`, `delete.py`, ...) | business logic |
 | `repository.py` | all SQL for the feature |
-| `schemas.py` | Pydantic/dataclass request and result models |
+| `schemas.py` | Pydantic request bodies, result dataclasses and the feature's exceptions |
 | `tasks.py` | Celery tasks |
 
 ## Architecture Rules
@@ -218,6 +219,8 @@ providers or the frontend API clients.
 - Python 3.12 syntax, absolute imports from `kira...`, type hints on public functions, async I/O kept async.
 - Ruff rules: E, F, W, I, B, UP, N, SIM, RET, C4 (see `backend/pyproject.toml`). Line length 100.
 - Do not swallow exceptions silently; log context and return safe API errors.
+- Services take plain arguments (no request DTOs) and raise the feature's exceptions (`schemas.py`);
+  routers map them to HTTP status codes. Blocking clients (MinIO, PyMuPDF) run in `asyncio.to_thread`.
 - Frontend: component files `PascalCase.tsx`, other modules `kebab-case.ts`, imports via `@/`.
   Feature code lives in `src/features/<feature>/` (components, hooks, stores, `api.ts`);
   shared UI in `src/components/{ui,layout,common}`; shared helpers in `src/lib/` (`lib/api/http.ts`).

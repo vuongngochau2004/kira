@@ -5,16 +5,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from kira.documents.repository import (
-    replace_chunks,
-    update_document_status,
-)
+from kira.documents.repository import DocumentRepository
 
 
 async def _update_params(**kwargs) -> dict:
     session = AsyncMock()
     session.execute.return_value = MagicMock()
-    await update_document_status(document_id=uuid.uuid4(), db=session, **kwargs)
+    await DocumentRepository(session).update_document_status(document_id=uuid.uuid4(), **kwargs)
     statement = session.execute.await_args.args[0]
     return statement.compile().params
 
@@ -56,7 +53,7 @@ async def test_replace_chunks_persists_chunk_metadata_and_pages() -> None:
     session.add_all = MagicMock()
     document_id = uuid.uuid4()
 
-    await replace_chunks(
+    await DocumentRepository(session).replace_chunks(
         document_id,
         [
             {
@@ -70,7 +67,6 @@ async def test_replace_chunks_persists_chunk_metadata_and_pages() -> None:
                 "qdrant_point_id": "point-0",
             }
         ],
-        db=session,
     )
 
     [row] = list(session.add_all.call_args.args[0])

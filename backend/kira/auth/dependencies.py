@@ -6,8 +6,9 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.auth.security import decode_token
-from kira.db.models import User, UserRole
+from kira.db.models import User
 from kira.db.session import get_session
 
 security = HTTPBearer(auto_error=False)
@@ -42,7 +43,7 @@ async def get_current_user(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid token: {e}",
+            detail="Invalid token",
         ) from e
 
     user_id = payload.get("sub")
@@ -60,75 +61,10 @@ async def get_current_user(
             detail="Invalid token type",
         )
 
-    # Get user from database
-    from sqlalchemy import select
-
-    result = await db.execute(
-        select(User)
-        .where(User.id == user_id)
-        .where(User.deleted_at.is_(None))
-        .where(User.is_active.is_(True))
-    )
-    user = result.scalar_one_or_none()
-
+    user = await SqlAlchemyUserAccountRepository(db).get_active_by_id(user_id)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found",
         )
-
     return user
-
-
-async def get_current_active_user(
-    current_user: Annotated[User, Depends(get_current_user)],
-) -> User:
-    """Check if current user is active."""
-    if not current_user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account is inactive",
-        )
-    return current_user
-
-
-async def require_auth(
-    current_user: Annotated[User, Depends(get_current_active_user)],
-) -> User:
-    """Require authenticated user (alias for get_current_active_user)."""
-    return current_user
-
-
-async def require_admin(
-    current_user: Annotated[User, Depends(get_current_active_user)],
-) -> User:
-    """Require an active administrator account."""
-    if current_user.role != UserRole.ADMIN:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin privileges required",
-        )
-    return current_user
-
-
-def optional_auth():
-    """Optional authentication - doesn't raise if no token provided."""
-
-    async def _optional_auth(
-        request: Request,
-        credentials: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False)),
-        db: AsyncSession = Depends(get_session),
-    ) -> User | None:
-        if not credentials and not request.cookies.get("access_token"):
-            return None
-
-        try:
-            return await get_current_user(request, credentials, db)
-        except HTTPException:
-            return None
-
-    return _optional_auth
-
-
-# Create the actual optional dependency
-optional_auth_dependency = optional_auth()

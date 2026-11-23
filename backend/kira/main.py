@@ -63,14 +63,6 @@ def _setup_health_checks(app: FastAPI) -> None:
     async def health_check() -> dict:
         return {"status": "ok", "service": settings.app_name}
 
-    @app.get("/health/ready")
-    async def readiness_check() -> dict:
-        return {"status": "ready"}
-
-    @app.get("/health/live")
-    async def liveness_check() -> dict:
-        return {"status": "alive"}
-
 
 app = create_app()
 

@@ -6,7 +6,6 @@
 import type {
   SourcePanelUIState,
   SourcePanelAction,
-  DocumentData,
 } from '@/features/chat/sources/types'
 
 // ============================================
@@ -51,75 +50,6 @@ export const sourcePanelReducer = (
         clipboard: {
           id: action.payload.id,
           timestamp: action.payload.timestamp,
-        },
-      }
-
-    default:
-      return state
-  }
-}
-
-// ============================================
-// Document Data State Management
-// ============================================
-
-interface DocumentDataState {
-  documents: Record<string, DocumentData>
-}
-
-type DocumentDataAction =
-  | { type: 'LOAD_START'; payload: string }
-  | { type: 'LOAD_SUCCESS'; payload: { id: string; data: DocumentData['chunks'] } }
-  | { type: 'LOAD_ERROR'; payload: { id: string; error: string } }
-
-export const createInitialDocumentDataState = (): DocumentDataState => ({
-  documents: {},
-})
-
-export const documentDataReducer = (
-  state: DocumentDataState,
-  action: DocumentDataAction
-): DocumentDataState => {
-  switch (action.type) {
-    case 'LOAD_START':
-      return {
-        ...state,
-        documents: {
-          ...state.documents,
-          [action.payload]: {
-            document_id: action.payload,
-            chunks: [],
-            loading: true,
-            error: null,
-          },
-        },
-      }
-
-    case 'LOAD_SUCCESS':
-      return {
-        ...state,
-        documents: {
-          ...state.documents,
-          [action.payload.id]: {
-            document_id: action.payload.id,
-            chunks: action.payload.data,
-            loading: false,
-            error: null,
-          },
-        },
-      }
-
-    case 'LOAD_ERROR':
-      return {
-        ...state,
-        documents: {
-          ...state.documents,
-          [action.payload.id]: {
-            document_id: action.payload.id,
-            chunks: [],
-            loading: false,
-            error: action.payload.error,
-          },
         },
       }
 

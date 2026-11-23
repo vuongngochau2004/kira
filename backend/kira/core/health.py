@@ -11,7 +11,7 @@ from loguru import logger
 from kira.config import settings
 from kira.providers.embedding import tei_health_status
 from kira.providers.ocr import PaddleOCR
-from kira.providers.storage import get_client as get_minio_client
+from kira.providers.storage import MinioStorage
 from kira.providers.vector_store import QdrantVectorStore
 from kira.worker import celery_app
 
@@ -44,10 +44,6 @@ async def _check_service(
     except Exception as exc:
         latency_ms = (time.perf_counter() - started_at) * 1000
         return ServiceHealth(name, "DOWN", f"{type(exc).__name__}: {exc}", latency_ms)
-
-
-async def _check_minio() -> bool:
-    return await asyncio.to_thread(lambda: get_minio_client().bucket_exists(settings.minio_bucket))
 
 
 async def _check_redis() -> bool:
@@ -113,7 +109,7 @@ async def log_startup_service_health() -> list[ServiceHealth]:
     """Run non-database checks concurrently and emit their Loguru status report."""
     dependency_checks = await asyncio.gather(
         _check_service("Qdrant", QdrantVectorStore().health_check),
-        _check_service("MinIO", _check_minio),
+        _check_service("MinIO", MinioStorage().health_check),
         _check_service("Redis", _check_redis),
         _check_service("Celery worker", _check_celery_worker),
         _check_service("TEI embedding", lambda: _check_tei(settings.tei_base_url, "embedding")),

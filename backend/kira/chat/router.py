@@ -13,16 +13,14 @@ from kira.chat.repository import (
     get_conversation,
     get_conversation_messages,
     list_conversations,
+    soft_delete_conversation,
 )
 from kira.chat.schemas import ChatStreamRequest, ConversationCreate
 from kira.chat.sse import stream_chat_events
 from kira.constants import (
-    DEFAULT_CONVERSATION_LIMIT,
-    DEFAULT_OFFSET,
     ERR_CONVERSATION_NOT_FOUND,
 )
 from kira.db.models import User
-from kira.db.queries import soft_delete_conversation
 from kira.db.session import get_session
 from kira.deps import answer_service
 
@@ -62,8 +60,8 @@ async def chat_stream(
 
 @router.get("/conversations")
 async def get_conversations_list(
-    limit: int = Query(default=DEFAULT_CONVERSATION_LIMIT, ge=1, le=100),
-    offset: int = Query(default=DEFAULT_OFFSET, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     search: str | None = Query(default=None, max_length=200),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_session),
@@ -176,11 +174,9 @@ async def delete_conversation_endpoint(
             detail=ERR_CONVERSATION_NOT_FOUND,
         )
 
-    success = await soft_delete_conversation(conv.id, db)
-    if not success:
+    if not await soft_delete_conversation(conv.id, db):
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to delete conversation",
+            status_code=status.HTTP_404_NOT_FOUND, detail=ERR_CONVERSATION_NOT_FOUND
         )
 
     return {"status": "success", "message": "Conversation deleted successfully"}

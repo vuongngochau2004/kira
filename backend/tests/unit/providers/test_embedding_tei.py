@@ -15,12 +15,10 @@ def tei_adapter():
         base_url="https://test-tei.example.com",
         api_key="test-key",
         model="BAAI/bge-m3",
-        embedding_dim=1024,
     )
 
 
 def test_tei_adapter_properties(tei_adapter):
-    assert tei_adapter.dimension == 1024
     assert tei_adapter._base_url == "https://test-tei.example.com"
     assert tei_adapter._api_key == "test-key"
     assert tei_adapter._model == "BAAI/bge-m3"
