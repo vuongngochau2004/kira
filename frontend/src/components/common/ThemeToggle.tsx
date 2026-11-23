@@ -6,57 +6,6 @@ import { useTheme } from '@/lib/theme-store'
 import { cn } from '@/lib/utils'
 
 /**
- * Theme Toggle Component
- *
- * Allows users to switch between light, dark, and system themes.
- * Displays the current effective theme with animated icon transitions.
- */
-
-export function ThemeToggle({ className }: { className?: string }) {
-  const { theme, setTheme, effectiveTheme } = useTheme()
-
-  const themes: Array<{ value: 'light' | 'dark' | 'system'; icon: typeof Sun; label: string }> = [
-    { value: 'light', icon: Sun, label: 'Sáng' },
-    { value: 'dark', icon: Moon, label: 'Tối' },
-    { value: 'system', icon: Monitor, label: 'Hệ thống' },
-  ]
-
-  return (
-    <div className={cn('flex items-center bg-muted rounded-lg p-1', className)}>
-      {themes.map(({ value, icon: Icon, label }) => {
-        const isActive = theme === value
-        // Show dot indicator for the effective theme when in system mode
-        const isEffective = value === 'system' && (
-          (effectiveTheme === 'dark' && theme === 'system') ||
-          (effectiveTheme === 'light' && theme === 'system')
-        )
-
-        return (
-          <button
-            key={value}
-            onClick={() => setTheme(value)}
-            className={cn(
-              'relative flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition-all duration-200',
-              'hover:bg-background/80',
-              isActive
-                ? 'bg-background shadow-sm text-foreground'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-            title={label}
-          >
-            <Icon className="w-4 h-4" />
-            {/* Show effective theme indicator for system mode */}
-            {isEffective && (
-              <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-primary" />
-            )}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-/**
  * Compact Theme Toggle (Icon-only)
  *
  * Minimal version with just a single button that cycles through themes

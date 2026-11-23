@@ -175,50 +175,6 @@ export function KiraLogoIcon({ size = 64, className, variant = 'default' }: Logo
 // FULL LOGO WITH TEXT
 // ============================================================================
 
-interface KIRALogoProps {
-  size?: 'sm' | 'md' | 'lg' | 'xl'
-  className?: string
-  variant?: 'default' | 'gradient' | 'minimal' | 'outline' | 'filled'
-  showTagline?: boolean
-}
-
-const sizeConfig = {
-  sm: { icon: 32, text: 'text-lg' },
-  md: { icon: 48, text: 'text-xl' },
-  lg: { icon: 64, text: 'text-2xl' },
-  xl: { icon: 96, text: 'text-3xl' },
-}
-
-/**
- * Full KIRA Logo with name and optional tagline
- */
-export function KIRALogo({ size = 'lg', className, variant = 'default', showTagline = true }: KIRALogoProps) {
-  const config = sizeConfig[size]
-
-  return (
-    <div className={cn('flex flex-col items-center justify-center', className)}>
-      {/* Logo Icon */}
-      <KiraLogoIcon size={config.icon} variant={variant} className="mb-3" />
-
-      {/* Brand Name */}
-      <h1 className={cn('font-bold tracking-wider', config.text)}>
-        KIRA
-      </h1>
-
-      {/* Tagline */}
-      {showTagline && (
-        <p className="text-sm text-muted-foreground mt-1 tracking-wide">
-          Knowledge • Intelligence • Research • Assistant
-        </p>
-      )}
-    </div>
-  )
-}
-
-// ============================================================================
-// WELCOME STATE COMPONENT
-// ============================================================================
-
 interface KIRAWelcomeProps {
   className?: string
   variant?: 'default' | 'gradient' | 'minimal' | 'outline' | 'filled'

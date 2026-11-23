@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { CitationBox } from '@/features/chat/sources/types'
 
-export interface SourceItem {
+interface SourceItem {
   id: string
   type: 'pdf' | 'docx' | 'web'
   title: string
@@ -12,7 +12,7 @@ export interface SourceItem {
   boxes?: CitationBox[]
 }
 
-export interface RawSourceItem {
+interface RawSourceItem {
   id?: string
   chunk_id?: string
   title?: string

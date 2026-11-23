@@ -21,7 +21,7 @@ const tokenChunkSchema = z.object({ text: z.string() })
  * SSE Client for real-time chat streaming
  * Handles connection, parsing, and error recovery
  */
-export class SSEClient {
+class SSEClient {
   private controller: AbortController | null = null
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null
   private decoder = new TextDecoder()
@@ -156,7 +156,7 @@ export interface Conversation {
   updated_at: string
 }
 
-export interface Message {
+interface Message {
   id: string
   conversation_id: string
   role: string
@@ -166,11 +166,11 @@ export interface Message {
   sources?: Array<Record<string, unknown>>
 }
 
-export interface ConversationDetail extends Conversation {
+interface ConversationDetail extends Conversation {
   messages: Message[]
 }
 
-export interface ConversationListResponse {
+interface ConversationListResponse {
   total: number
   page: number
   page_size: number

@@ -10,7 +10,7 @@
 import { FileText, Globe } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-export interface SourceChunk {
+interface SourceChunk {
   id: string
   chunk_id?: string
   content: string

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type Theme = 'light' | 'dark' | 'system'
+type Theme = 'light' | 'dark' | 'system'
 
 interface ThemeState {
   theme: Theme
@@ -10,7 +10,7 @@ interface ThemeState {
   getEffectiveTheme: () => 'light' | 'dark'
 }
 
-export const useThemeStore = create<ThemeState>()(
+const useThemeStore = create<ThemeState>()(
   persist(
     (set, get) => ({
       theme: 'dark',

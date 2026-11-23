@@ -16,8 +16,6 @@ import { useSourcesStore } from '@/features/chat/stores/sources-store'
 import { createStreamingStateBuilder, ensureFlatSources, type RawCitationItem } from '@/features/chat/streaming'
 import type { Message } from '@/features/chat/types'
 
-export type { Message } from '@/features/chat/types'
-
 /** Yield to the browser every few tokens so the answer paints while it streams. */
 const STREAM_PAINT_INTERVAL_TOKENS = 3
 const DISCONNECTED = 'Kết nối bị ngắt trước khi câu trả lời hoàn tất.'

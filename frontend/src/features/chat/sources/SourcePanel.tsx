@@ -96,7 +96,7 @@ export function SourcePanel({ isOpen }: SourcePanelProps) {
   );
 }
 
-export interface SourcePanelProps {
+interface SourcePanelProps {
   isOpen?: boolean;
   onToggle?: () => void;
 }

@@ -22,16 +22,6 @@ export interface SourceChunk {
   boxes?: CitationBox[];
 }
 
-export interface Source {
-  id: string;
-  document_id: string | null;
-  title: string;
-  type: SupportedFileType;
-  snippet: string;
-  page?: number;
-  score: number;
-}
-
 // ============================================
 // Grouped Source Types
 // ============================================

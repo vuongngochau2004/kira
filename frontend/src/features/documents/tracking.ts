@@ -22,7 +22,7 @@ function steps(...states: TrackingStepState[]): TrackingStep[] {
   return STEP_LABELS.map((label, index) => ({ label, state: states[index] }))
 }
 
-export interface TrackingTimes {
+interface TrackingTimes {
   now: number
   activeUploadStarts: Record<string, number>
   documentStarts: Record<string, number>

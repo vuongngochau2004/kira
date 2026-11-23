@@ -25,7 +25,7 @@ export interface SourceChunk {
   chunk_index?: number
 }
 
-export interface MessageState {
+interface MessageState {
   status: StreamingState
   content: string
   /** True once `done` confirmed the answer was saved */
@@ -54,7 +54,7 @@ export interface RawCitationItem {
   [key: string]: unknown
 }
 
-export interface NormalizedCitationItem extends SourceChunk {
+interface NormalizedCitationItem extends SourceChunk {
   id: string
   chunk_id: string
   number: number
@@ -94,7 +94,7 @@ const INITIAL_STATE: MessageState = {
 
 // ==================== StreamingStateBuilder ====================
 
-export class StreamingStateBuilder {
+class StreamingStateBuilder {
   private state: MessageState = { ...INITIAL_STATE, timestamp: Date.now() }
 
   processChunk(type: string, data: unknown): void {

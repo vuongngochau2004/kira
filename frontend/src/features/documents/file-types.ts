@@ -3,10 +3,10 @@ import { File, FileText, type LucideIcon } from 'lucide-react'
 
 /** Must match backend `documents/ingestion/parse.py` SUPPORTED_TYPES and the upload limit in `documents/router.py`. */
 export const UPLOAD_TYPES = ['pdf', 'docx', 'txt', 'md'] as const
-export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 export const UPLOAD_ACCEPT = UPLOAD_TYPES.map((type) => `.${type}`).join(',')
 
-export interface FileTypeStyle {
+interface FileTypeStyle {
   icon: LucideIcon
   color: string
   bgColor: string

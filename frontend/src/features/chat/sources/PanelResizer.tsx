@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 // Types
 // ============================================
 
-export interface ResizerProps {
+interface ResizerProps {
   onResize: (width: number) => void
   onResizeStart?: () => void
   onResizeEnd?: () => void

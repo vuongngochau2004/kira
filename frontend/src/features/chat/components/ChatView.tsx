@@ -12,8 +12,6 @@ import { useSourcesStore } from '@/features/chat/stores/sources-store'
 import type { ChatSource, Message } from '@/features/chat/types'
 import { cn } from '@/lib/utils'
 
-export type { Message } from '@/features/chat/types'
-
 const WELCOME_FADE_MS = 300
 const COPIED_FEEDBACK_MS = 1600
 

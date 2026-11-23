@@ -142,4 +142,3 @@ function CitationExcerpt({ citation, documentId }: CitationExcerptProps) {
   );
 }
 
-export default SourceCard;
