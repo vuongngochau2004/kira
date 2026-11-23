@@ -2,7 +2,7 @@
 
 import { memo } from 'react'
 import { Check, Copy, Pencil } from 'lucide-react'
-import { SourceCitation } from '@/features/chat/components/SourceCitation'
+import { IconButton } from '@/components/ui/icon-button'
 import { StreamingText } from '@/features/chat/components/StreamingText'
 import type { ChatSource, Message } from '@/features/chat/types'
 import { cn } from '@/lib/utils'
@@ -15,96 +15,72 @@ function streamLabel(message: Message): string | null {
   return 'Đang kết nối…'
 }
 
-function UserMessage({ content, unsaved }: { content: string; unsaved?: boolean }) {
-  return (
-    <>
-      <div className="rounded-3xl bg-muted/60 px-5 py-3 text-foreground">
-        <p className="whitespace-pre-wrap break-words leading-relaxed">{content}</p>
-      </div>
-      {unsaved && (
-        <span className="mt-1 px-2 text-xs text-muted-foreground" aria-label="Tin nhắn chưa lưu">
-          Chưa lưu
-        </span>
-      )}
-    </>
-  )
-}
-
-function AssistantMessage({ message, isStreaming, onCitationClick }: {
-  message: Message
-  isStreaming: boolean
-  onCitationClick: (index: number, source: ChatSource) => void
-}) {
-  const label = streamLabel(message)
-  return (
-    <div className="py-2 text-base text-foreground">
-      {label && (
-        <div role="status" aria-live="polite" className="mb-2 text-xs font-medium text-muted-foreground">
-          {label}
-        </div>
-      )}
-      <StreamingText
-        content={message.content || ''}
-        isStreaming={isStreaming}
-        className="text-[15px] leading-relaxed md:text-base"
-        sources={message.sources}
-        onCitationClick={onCitationClick}
-      />
-    </div>
-  )
-}
-
-const ACTION = 'inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs transition-colors hover:bg-muted hover:text-foreground'
-
 interface MessageRowProps {
   message: Message
   /** The conversation is waiting for this (last) message's answer */
   isLoading: boolean
+  /** A question whose answer is still in flight: not "unsaved" yet */
+  answerPending?: boolean
   copied: boolean
   onCitationClick: (index: number, source: ChatSource) => void
   onCopy: (message: Message) => void
   onEdit: (message: Message) => void
 }
 
-/** One message with its citations summary and copy / edit actions. */
-export const MessageRow = memo(({ message, isLoading, copied, onCitationClick, onCopy, onEdit }: MessageRowProps) => {
-  const isUser = message.role === 'user'
-  const sources = message.sources ?? []
-  return (
-    <div
-      data-message-id={message.id}
-      data-message-role={message.role}
-      className={cn('group/message mb-6 flex gap-3', isUser ? 'justify-end' : 'justify-start', message.isOptimistic && 'opacity-70')}
-    >
-      <div className={cn('flex max-w-[85%] flex-col', isUser ? 'items-end' : 'w-full max-w-full')}>
-        {isUser ? (
-          <UserMessage content={message.content} unsaved={message.unsaved} />
-        ) : (
-          <AssistantMessage message={message} isStreaming={message.isStreaming ?? isLoading} onCitationClick={onCitationClick} />
-        )}
-
-        {!isUser && !message.isStreaming && sources.length > 0 && (
-          <div className="mt-2">
-            <SourceCitation sources={sources} onClick={() => onCitationClick(0, sources[0])} />
-          </div>
-        )}
-
-        <div
-          className={cn(
-            'mt-2 flex items-center gap-1 text-muted-foreground opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/message:opacity-100',
-            isUser ? 'justify-end' : 'justify-start'
-          )}
-        >
-          <button type="button" onClick={() => onCopy(message)} className={ACTION} aria-label="Sao chép tin nhắn" title="Sao chép">
-            {copied ? <Check className="h-3.5 w-3.5 text-primary" /> : <Copy className="h-3.5 w-3.5" />}
-            <span>{copied ? 'Đã copy' : 'Copy'}</span>
-          </button>
-          <button type="button" onClick={() => onEdit(message)} className={ACTION} aria-label="Sửa tin nhắn" title="Sửa">
-            <Pencil className="h-3.5 w-3.5" />
-            <span>Sửa</span>
-          </button>
+/** A question (bordered, right) or an answer (plain text) with its hover action. */
+export const MessageRow = memo(({ message, isLoading, answerPending = false, copied, onCitationClick, onCopy, onEdit }: MessageRowProps) => {
+  if (message.role === 'user') {
+    return (
+      <div
+        data-message-id={message.id}
+        data-message-role="user"
+        className={cn('group/message flex flex-col items-end gap-1', message.isOptimistic && 'opacity-70')}
+      >
+        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-xl border bg-card px-3.5 py-2.5 text-[14px] leading-relaxed">
+          {message.content}
+        </div>
+        <div className="flex h-7 items-center gap-2">
+          {message.unsaved && !answerPending && <span className="text-[11px] text-muted-foreground">Chưa lưu</span>}
+          <IconButton
+            label="Sửa câu hỏi"
+            onClick={() => onEdit(message)}
+            className="opacity-0 focus-visible:opacity-100 group-hover/message:opacity-100"
+          >
+            <Pencil aria-hidden="true" />
+          </IconButton>
         </div>
       </div>
+    )
+  }
+
+  const label = streamLabel(message)
+  const streaming = message.isStreaming ?? isLoading
+  return (
+    <div data-message-id={message.id} data-message-role="assistant" className="group/message flex flex-col gap-1.5">
+      {label && (
+        <div role="status" aria-live="polite" className="flex items-center gap-2 text-[13px] text-muted-foreground">
+          {message.isStreaming && <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-foreground" />}
+          {label}
+        </div>
+      )}
+      {(message.content || !message.isStreaming) && (
+        <StreamingText
+          content={message.content || ''}
+          isStreaming={streaming}
+          className="text-[15px] leading-[1.7]"
+          sources={message.sources}
+          onCitationClick={onCitationClick}
+        />
+      )}
+      {!message.isStreaming && message.content && (
+        <IconButton
+          label={copied ? 'Đã sao chép' : 'Sao chép câu trả lời'}
+          onClick={() => onCopy(message)}
+          className="-ml-1.5 opacity-0 focus-visible:opacity-100 group-hover/message:opacity-100"
+        >
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        </IconButton>
+      )}
     </div>
   )
 })

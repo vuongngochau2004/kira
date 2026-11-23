@@ -1,9 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/features/auth/store'
 import { documentsAPI, type Document } from '@/features/documents/api'
 import { fileExtension } from '@/features/documents/file-types'
+import { DOCUMENTS_KEY } from '@/features/documents/hooks/use-document-list'
 
 /** A file still being sent to the server (it has no document row yet). */
 export interface ActiveUpload {
@@ -30,14 +32,23 @@ export function useDocumentsUpload() {
   const [error, setError] = useState<string | null>(null)
   const [activeUploads, setActiveUploads] = useState<Record<string, ActiveUpload>>({})
   const uploadControllers = useRef<Record<string, AbortController>>({})
+  const queryClient = useQueryClient()
 
   useEffect(() => setMounted(true), [])
+
+  // The sidebar count and the command palette read the shared list (after the first load, so they
+  // never flash an empty list).
+  const loadedRef = useRef(false)
+  useEffect(() => {
+    if (loadedRef.current) queryClient.setQueryData(DOCUMENTS_KEY, documents)
+  }, [documents, queryClient])
 
   const loadDocuments = useCallback(async () => {
     setIsLoading(true)
     setError(null)
     try {
       setDocuments((await documentsAPI.list()) || [])
+      loadedRef.current = true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể tải danh sách tài liệu')
     } finally {

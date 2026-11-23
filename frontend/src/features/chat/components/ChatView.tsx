@@ -2,17 +2,20 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { BookOpen, Upload } from 'lucide-react'
-import { KIRAWelcome } from '@/components/common/KiraLogo'
+import { PanelRight } from 'lucide-react'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { IconButton } from '@/components/ui/icon-button'
 import { ChatInput } from '@/features/chat/components/ChatInput'
 import { MessageRow } from '@/features/chat/components/MessageRow'
-import { conversationSources } from '@/features/chat/conversation-sources'
+import { UNTITLED } from '@/features/chat/components/RecentConversations'
+import { latestAnswerSources } from '@/features/chat/conversation-sources'
 import { useChatScroll } from '@/features/chat/hooks/use-chat-scroll'
+import { useConversations } from '@/features/chat/hooks/use-conversations'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
 import type { ChatSource, Message } from '@/features/chat/types'
-import { cn } from '@/lib/utils'
+import { useDocumentList } from '@/features/documents/hooks/use-document-list'
+import { useModKey } from '@/lib/use-mod-key'
 
-const WELCOME_FADE_MS = 300
 const COPIED_FEEDBACK_MS = 1600
 
 interface ChatViewProps {
@@ -20,9 +23,7 @@ interface ChatViewProps {
   isLoading: boolean
   onSendMessage: (content: string) => void
   onStopGenerating?: () => void
-  onClearChat: () => void
   error?: string | null
-  className?: string
   activeConversationId?: string | null
   isNewChat?: boolean
   /** The first message is waiting for its conversation to be created */
@@ -31,28 +32,26 @@ interface ChatViewProps {
   isRetryable?: boolean
 }
 
-/** Welcome screen that fades out once the first message of a new chat appears. */
-function useWelcome(isNewChat: boolean, messages: Message[]) {
-  const [visible, setVisible] = useState(isNewChat)
-  const [exiting, setExiting] = useState(false)
-
-  useEffect(() => {
-    setVisible(isNewChat)
-    setExiting(false)
-  }, [isNewChat])
-
-  useEffect(() => {
-    const started = messages.length > 0 && (!isNewChat || messages.some((message) => message.isOptimistic))
-    if (!started || !visible) return
-    setExiting(true)
-    const timer = setTimeout(() => {
-      setVisible(false)
-      setExiting(false)
-    }, WELCOME_FADE_MS)
-    return () => clearTimeout(timer)
-  }, [messages, visible, isNewChat])
-
-  return { visible, exiting }
+function EmptyChat({ children }: { children: React.ReactNode }) {
+  const { data: documents } = useDocumentList()
+  const ready = documents?.filter((doc) => doc.status === 'completed').length ?? 0
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center px-4 pb-[14vh]">
+      <div className="w-full max-w-[680px] space-y-5">
+        <div className="space-y-1.5">
+          <h2 className="text-[22px] font-semibold tracking-tight">Hỏi về tài liệu của bạn</h2>
+          <p className="text-[13px] text-muted-foreground">
+            {ready > 0 ? (
+              <>Trả lời từ {ready} tài liệu đã lập chỉ mục, mỗi ý kèm trích dẫn tới đúng trang.</>
+            ) : (
+              <>Chưa có tài liệu nào sẵn sàng. <Link href="/documents" className="text-foreground underline underline-offset-2">Tải tài liệu lên</Link> để bắt đầu.</>
+            )}
+          </p>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
 }
 
 export function ChatView({
@@ -60,15 +59,14 @@ export function ChatView({
   isLoading,
   onSendMessage,
   onStopGenerating,
-  onClearChat,
   error,
-  className,
   activeConversationId = null,
   isNewChat = true,
   isOptimistic = false,
   retryMessage,
   isRetryable = false,
 }: ChatViewProps) {
+  const mod = useModKey()
   const sourceCount = useSourcesStore((state) => state.sources.length)
   const isSourcesOpen = useSourcesStore((state) => state.isOpen)
   const setActiveSourceId = useSourcesStore((state) => state.setActiveSourceId)
@@ -76,23 +74,27 @@ export function ChatView({
   const setSourcesOpen = useSourcesStore((state) => state.setIsOpen)
   const replaceSourcesForConversation = useSourcesStore((state) => state.replaceForConversation)
   const resetSources = useSourcesStore((state) => state.reset)
+  const { data: conversations } = useConversations()
   const [input, setInput] = useState('')
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
-  const welcome = useWelcome(isNewChat, messages)
-  const savedSources = useMemo(() => conversationSources(messages), [messages])
+  const latestSources = useMemo(() => latestAnswerSources(messages), [messages])
+  const empty = messages.length === 0
+  const title = isNewChat
+    ? UNTITLED
+    : conversations?.find((conversation) => conversation.id === activeConversationId)?.title || UNTITLED
 
-  useChatScroll(messagesContainerRef, messages, { isLoading, isOptimistic, welcomeVisible: welcome.visible })
+  useChatScroll(messagesContainerRef, messages, { isLoading, isOptimistic, welcomeVisible: empty })
 
-  // The source panel lists every source of the conversation's saved answers.
+  // The panel shows the sources of the latest saved answer until a citation of another answer is clicked.
   useEffect(() => {
     if (isNewChat || !activeConversationId) {
       resetSources()
       return
     }
-    replaceSourcesForConversation(activeConversationId, savedSources)
-  }, [activeConversationId, savedSources, isNewChat, replaceSourcesForConversation, resetSources])
+    replaceSourcesForConversation(activeConversationId, latestSources)
+  }, [activeConversationId, latestSources, isNewChat, replaceSourcesForConversation, resetSources])
 
   const focusInput = useCallback((caretAtEnd = false) => {
     requestAnimationFrame(() => {
@@ -133,40 +135,50 @@ export function ChatView({
     setSourcesOpen(true)
   }, [setActiveSourceId, setSources, setSourcesOpen])
 
-  return (
-    <div className={cn('flex h-full min-h-0 flex-col bg-background', className)}>
-      <header className="flex h-14 shrink-0 items-center justify-between border-b px-4 md:px-6">
-        <h1 className="truncate text-sm font-semibold">{isNewChat ? 'Cuộc trò chuyện mới' : 'Cuộc trò chuyện'}</h1>
-        <div className="flex items-center gap-2">
-          <Link href="/uploads" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary">
-            <Upload className="h-4 w-4" aria-hidden="true" />Tài liệu
-          </Link>
-          <button
-            id="conversation-sources-trigger"
-            type="button"
-            onClick={() => setSourcesOpen(!isSourcesOpen)}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
-            aria-expanded={isSourcesOpen}
-            aria-label={`${isSourcesOpen ? 'Đóng' : 'Mở'} nguồn trích dẫn, ${sourceCount} nguồn`}
-          >
-            <BookOpen className="h-4 w-4" aria-hidden="true" />Nguồn ({sourceCount})
-          </button>
-        </div>
-      </header>
+  const composer = (
+    <ChatInput
+      ref={textareaRef}
+      value={input}
+      onChange={setInput}
+      onSubmit={submit}
+      isLoading={isLoading}
+      onStop={onStopGenerating}
+      autoFocus={empty}
+      placeholder={empty ? 'Ví dụ: Thủ tục cấp bản sao văn bằng mất bao lâu?' : 'Hỏi tiếp về tài liệu…'}
+    />
+  )
 
-      <div ref={messagesContainerRef} role="log" aria-label="Tin nhắn" aria-live="polite" className="min-h-0 flex-1 scroll-smooth overflow-y-auto">
-        <div className="mx-auto max-w-3xl px-4 py-6">
-          {welcome.visible ? (
-            <div className={cn('transition-opacity duration-300 ease-in-out', welcome.exiting ? 'opacity-0' : 'opacity-100')}>
-              <KIRAWelcome className="min-h-full" variant="gradient" />
-            </div>
-          ) : (
-            <>
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHeader
+        title={title}
+        actions={
+          <IconButton
+            id="conversation-sources-trigger"
+            label={`${isSourcesOpen ? 'Đóng' : 'Mở'} panel nguồn, ${sourceCount} nguồn (${mod} .)`}
+            aria-expanded={isSourcesOpen}
+            active={isSourcesOpen}
+            onClick={() => setSourcesOpen(!isSourcesOpen)}
+            className="w-auto gap-1.5 px-2"
+          >
+            <PanelRight aria-hidden="true" />
+            {sourceCount > 0 && <span className="font-mono text-[11px]">{sourceCount}</span>}
+          </IconButton>
+        }
+      />
+
+      {empty ? (
+        <EmptyChat>{composer}</EmptyChat>
+      ) : (
+        <>
+          <div ref={messagesContainerRef} role="log" aria-label="Tin nhắn" aria-live="polite" className="min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto flex max-w-[720px] flex-col gap-7 px-4 py-8 md:px-6">
               {messages.map((message, index) => (
                 <MessageRow
                   key={message.id}
                   message={message}
                   isLoading={isLoading && index === messages.length - 1}
+                  answerPending={(isLoading || isOptimistic) && index >= messages.length - 2}
                   copied={copiedMessageId === message.id}
                   onCitationClick={(citation, source) => openCitation(citation, source, message.sources)}
                   onCopy={copyMessage}
@@ -174,39 +186,24 @@ export function ChatView({
                 />
               ))}
               {/* Room below a new question so it can sit at the top while its answer streams */}
-              <div
-                aria-hidden="true"
-                className="shrink-0 transition-[height] duration-200"
-                style={{ height: isLoading || isOptimistic ? 'calc(100dvh - 220px)' : 0 }}
-              />
-            </>
-          )}
-        </div>
-      </div>
-
-      {error && (
-        <div className="mx-auto max-w-3xl px-4 pb-2">
-          <div role="alert" className="flex items-center justify-between rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            <span>{error}</span>
-            <div className="flex gap-2">
-              {isRetryable && retryMessage && (
-                <button onClick={retryMessage} className="text-xs underline">Thử lại</button>
-              )}
-              <button onClick={() => window.location.reload()} className="text-xs underline">Tải lại</button>
+              <div aria-hidden="true" className="shrink-0" style={{ height: isLoading || isOptimistic ? 'calc(100dvh - 260px)' : 0 }} />
             </div>
           </div>
-        </div>
-      )}
 
-      <ChatInput
-        ref={textareaRef}
-        value={input}
-        onChange={setInput}
-        onSubmit={submit}
-        isLoading={isLoading}
-        onStop={onStopGenerating}
-        onNewChat={messages.length > 0 ? onClearChat : undefined}
-      />
+          {error && (
+            <div className="mx-auto w-full max-w-[720px] px-4 pb-2 md:px-6">
+              <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 px-3 py-2 text-[13px] text-destructive">
+                <span>{error}</span>
+                {isRetryable && retryMessage && (
+                  <button type="button" onClick={retryMessage} className="shrink-0 font-medium underline underline-offset-2">Thử lại</button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="mx-auto w-full max-w-[720px] px-4 pb-5 md:px-6">{composer}</div>
+        </>
+      )}
     </div>
   )
 }

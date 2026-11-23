@@ -1,45 +1,8 @@
-/** File types KIRA ingests, upload limits and how each type looks and opens. */
-import { File, FileText, type LucideIcon } from 'lucide-react'
-
+/** File types KIRA ingests, upload limits and how each type opens. */
 /** Must match backend `documents/ingestion/parse.py` SUPPORTED_TYPES and the upload limit in `documents/router.py`. */
 export const UPLOAD_TYPES = ['pdf', 'docx', 'txt', 'md'] as const
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 export const UPLOAD_ACCEPT = UPLOAD_TYPES.map((type) => `.${type}`).join(',')
-
-interface FileTypeStyle {
-  icon: LucideIcon
-  color: string
-  bgColor: string
-}
-
-const STYLES: Record<string, FileTypeStyle> = {
-  pdf: {
-    icon: FileText,
-    color: 'text-rose-500 dark:text-rose-400',
-    bgColor: 'bg-rose-500/10 border-rose-500/20 dark:bg-rose-500/5 dark:border-rose-500/10',
-  },
-  docx: {
-    icon: FileText,
-    color: 'text-blue-500 dark:text-blue-400',
-    bgColor: 'bg-blue-500/10 border-blue-500/20 dark:bg-blue-500/5 dark:border-blue-500/10',
-  },
-  txt: {
-    icon: FileText,
-    color: 'text-zinc-500 dark:text-zinc-400',
-    bgColor: 'bg-zinc-500/10 border-zinc-500/20 dark:bg-zinc-500/5 dark:border-zinc-500/10',
-  },
-}
-STYLES.md = STYLES.txt
-
-const DEFAULT_STYLE: FileTypeStyle = {
-  icon: File,
-  color: 'text-zinc-400 dark:text-zinc-500',
-  bgColor: 'bg-zinc-100 border-zinc-200 dark:bg-zinc-800 dark:border-zinc-700',
-}
-
-export function fileTypeStyle(fileType: string): FileTypeStyle {
-  return STYLES[fileType.toLowerCase()] ?? DEFAULT_STYLE
-}
 
 /** The browser cannot show these inline, so opening one downloads it. */
 export function opensAsDownload(fileType: string): boolean {

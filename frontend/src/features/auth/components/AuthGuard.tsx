@@ -64,7 +64,7 @@ export function AuthGuard({ children, fallback }: AuthGuardProps) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
-          <p className="text-red-500">Authentication error. Please refresh the page.</p>
+          <p className="text-destructive">Không kiểm tra được phiên đăng nhập. Hãy tải lại trang.</p>
           <button
             onClick={() => window.location.reload()}
             className="mt-4 px-4 py-2 bg-primary text-white rounded"

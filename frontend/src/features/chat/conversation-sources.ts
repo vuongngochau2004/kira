@@ -1,15 +1,9 @@
 import type { ChatSource, Message } from '@/features/chat/types'
 
-/** Every source cited by the saved answers of a conversation, once each, in order of appearance. */
-export function conversationSources(messages: Message[]): ChatSource[] {
-  const seen = new Set<string>()
-  return messages
-    .filter((message) => message.role === 'assistant' && !message.isStreaming && !message.unsaved)
-    .flatMap((message) => message.sources ?? [])
-    .filter((source) => {
-      const key = source.chunk_id || source.id
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
+/** Sources of the latest saved answer; the panel shows them until a citation of another answer is clicked. */
+export function latestAnswerSources(messages: Message[]): ChatSource[] {
+  const answer = [...messages]
+    .reverse()
+    .find((message) => message.role === 'assistant' && !message.isStreaming && !message.unsaved)
+  return answer?.sources ?? []
 }

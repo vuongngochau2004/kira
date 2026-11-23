@@ -7,7 +7,7 @@
  * The turn is saved on the server only when `done` arrives.
  */
 
-import type { CitationBox } from '@/features/chat/sources/types'
+import type { CitationBox } from '@/features/chat/stores/sources-store'
 
 // ==================== Types ====================
 

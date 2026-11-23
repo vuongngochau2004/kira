@@ -224,6 +224,9 @@ providers or the frontend API clients.
 - Frontend: component files `PascalCase.tsx`, other modules `kebab-case.ts`, imports via `@/`.
   Feature code lives in `src/features/<feature>/` (components, hooks, stores, `api.ts`);
   shared UI in `src/components/{ui,layout,common}`; shared helpers in `src/lib/` (`lib/api/http.ts`).
+  Signed-in routes live in `src/app/(app)/` (`conversation`, `documents`), wrapped by `AuthGuard` + `AppShell`
+  (sidebar, ⌘K `CommandPalette`, `SourcesPane`); login is `/`. UI is monochrome: colour only for
+  `--success` / `--destructive`, light + dark from `globals.css` tokens.
 - Docs: setup/product changes in `README.md`, assistant/developer guidance here, design in `docs/`.
 
 ## Git

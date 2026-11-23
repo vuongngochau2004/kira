@@ -6,10 +6,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Button } from "@/components/ui/button"
 import { documentsAPI } from '@/features/documents/api'
 import { cn } from '@/lib/utils'
-import { Download, FileText, ExternalLink } from "lucide-react"
+import { Download, ExternalLink } from "lucide-react"
 
 interface DocumentPreviewDialogProps {
   documentId: string | null
@@ -34,58 +33,29 @@ export function DocumentPreviewDialog({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         className={cn(
-          "bg-background border border-border shadow-2xl p-0 overflow-hidden gap-0 rounded-xl flex flex-col",
-          "max-w-5xl w-[95vw] h-[85vh]"
+          "flex h-[88vh] w-[95vw] max-w-5xl flex-col gap-0 overflow-hidden rounded-xl p-0 shadow-2xl sm:max-w-5xl"
         )}
       >
-        {/* Header Section */}
-        <DialogHeader className="p-4 border-b border-border bg-muted/30 shrink-0 flex flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-              <FileText className="w-4.5 h-4.5 text-primary" />
-            </div>
-            <div className="min-w-0">
-              <DialogTitle className="text-sm font-semibold truncate leading-tight pr-6">
-                {filename}
-              </DialogTitle>
-            </div>
-          </div>
-
-          {/* Quick Actions */}
-          <div className="flex items-center gap-2 shrink-0 pr-8">
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex items-center gap-1 h-8 text-xs"
-              asChild
-            >
-              <a href={downloadUrl} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="w-3 h-3" />
-                Mở tab mới
-              </a>
-            </Button>
-            <Button
-              variant="default"
-              size="sm"
-              className="flex items-center gap-1 h-8 text-xs bg-primary text-primary-foreground hover:bg-primary/95"
-              asChild
-            >
-              <a href={downloadUrl} download>
-                <Download className="w-3 h-3" />
-                Tải về
-              </a>
-            </Button>
+        <DialogHeader className="flex h-11 shrink-0 flex-row items-center justify-between gap-3 border-b px-4">
+          <DialogTitle className="min-w-0 truncate text-[13px] font-medium">{filename}</DialogTitle>
+          <div className="flex shrink-0 items-center gap-1 pr-8">
+            <a href={downloadUrl} target="_blank" rel="noopener noreferrer" aria-label="Mở trong tab mới" title="Mở trong tab mới" className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
+              <ExternalLink className="size-4" aria-hidden="true" />
+            </a>
+            <a href={downloadUrl} download aria-label="Tải về" title="Tải về" className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
+              <Download className="size-4" aria-hidden="true" />
+            </a>
           </div>
         </DialogHeader>
 
         {/* Dynamic File Viewer Body */}
-        <div className="flex-1 min-h-0 bg-muted/5 flex items-center justify-center overflow-hidden">
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted">
           {inline ? (
             // The browser's own viewer: scrolling, zoom, print and find
             <iframe src={downloadUrl} className="w-full h-full border-0 bg-background" title={filename} />
           ) : (
             <div className="p-8 text-center">
-              <p className="text-sm text-muted-foreground">Định dạng file không hỗ trợ xem trực tuyến.</p>
+              <p className="text-[13px] text-muted-foreground">Định dạng file không hỗ trợ xem trực tuyến.</p>
             </div>
           )}
         </div>

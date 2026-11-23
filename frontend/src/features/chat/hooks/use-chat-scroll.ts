@@ -67,6 +67,11 @@ export function useChatScroll(
 
     if (!initializedRef.current) {
       initializedRef.current = true
+      // The log mounts with the first question of a new chat already in it: keep that question on top.
+      if (latestUser && (isLoading || isOptimistic)) {
+        pendingTopIdRef.current = latestUser.id
+        scrollMessageToTop(latestUser.id)
+      }
       remember()
       return
     }

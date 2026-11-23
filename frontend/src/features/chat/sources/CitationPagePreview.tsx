@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { documentsAPI } from '@/features/documents/api'
-import type { CitationBox } from '@/features/chat/sources/types'
+import type { CitationBox } from '@/features/chat/stores/sources-store'
 
 /** Render scale requested from the backend: image pixels = PDF points × zoom. */
 export const PREVIEW_ZOOM = 1.5
@@ -44,7 +44,7 @@ function PageImage({ documentId, page, boxes }: { documentId: string; page: numb
       <img
         src={documentsAPI.getPageImageUrl(documentId, page, PREVIEW_ZOOM)}
         alt={`Trang ${page}`}
-        className="block h-auto w-full rounded border"
+        className="block h-auto w-full rounded-md border"
         onLoad={(event) => setSize({
           width: event.currentTarget.naturalWidth,
           height: event.currentTarget.naturalHeight,
@@ -57,7 +57,7 @@ function PageImage({ documentId, page, boxes }: { documentId: string; page: numb
           ref={index === 0 ? firstHighlight : undefined}
           data-testid="citation-highlight"
           aria-hidden="true"
-          className="pointer-events-none absolute rounded-sm bg-yellow-300/35 ring-2 ring-yellow-500/70"
+          className="pointer-events-none absolute rounded-sm bg-neutral-900/10 ring-2 ring-neutral-900/70"
           style={highlightStyle(box.bbox, PREVIEW_ZOOM, size)}
         />
       ))}
@@ -76,10 +76,10 @@ export function CitationPagePreview({ documentId, page, boxes = [] }: {
   if (pages.length === 0) return null
 
   return (
-    <div className="max-h-[28rem] space-y-2 overflow-y-auto rounded-lg bg-muted/30 p-2 custom-scrollbar">
+    <div className="max-h-[28rem] space-y-2 overflow-y-auto">
       {pages.map((number) => (
         <figure key={number} className="space-y-1">
-          <figcaption className="text-[11px] font-medium text-muted-foreground">Trang {number}</figcaption>
+          <figcaption className="sr-only">Trang {number}</figcaption>
           <PageImage documentId={documentId} page={number} boxes={boxes.filter((box) => box.page === number)} />
         </figure>
       ))}

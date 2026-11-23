@@ -1,6 +1,6 @@
 'use client'
 
-import { memo, useEffect, useState } from 'react'
+import { memo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
@@ -35,40 +35,24 @@ export const linkCitations = (content: string, sources?: SourceChunk[]): string 
   )
 }
 
-// Streaming component: plain text with smooth cursor animation
-const StreamingContent = memo(({ content }: { content: string }) => {
-  const [cursorVisible, setCursorVisible] = useState(true)
-
-  // Smooth cursor blink
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setCursorVisible((v) => !v)
-    }, 530) // Slightly offset from standard blink for organic feel
-    return () => clearInterval(interval)
-  }, [])
-
-  return (
-    <div className={cn(
-      'whitespace-pre-wrap leading-relaxed text-foreground',
-      'text-[15px] md:text-base'
-    )}>
-      {content}
-      <span
-        className={cn(
-          'inline-block w-0.5 h-4 bg-primary ml-0.5 align-middle',
-          'transition-opacity duration-200',
-          cursorVisible ? 'opacity-100' : 'opacity-0'
-        )}
-        style={{
-          animation: 'cursor-blink 1s step-end infinite',
-        }}
-      />
-    </div>
-  )
-})
+/** While streaming: plain text and a blinking caret (markdown is parsed once the answer is complete). */
+const StreamingContent = memo(({ content }: { content: string }) => (
+  <div className="whitespace-pre-wrap">
+    {content}
+    <span
+      aria-hidden="true"
+      className="ml-0.5 inline-block h-4 w-px bg-foreground align-middle"
+      style={{ animation: 'cursor-blink 1s step-end infinite' }}
+    />
+  </div>
+))
 StreamingContent.displayName = 'StreamingContent'
 
-// Static component: ReactMarkdown for rich formatting
+const CITATION_CHIP =
+  'mx-0.5 inline-flex min-w-[18px] items-center justify-center rounded px-1 align-[1px] font-mono text-[11px] leading-[18px] ' +
+  'bg-foreground/10 text-foreground transition-colors hover:bg-foreground/20 focus-visible:outline-2 focus-visible:outline-ring'
+
+/** The complete answer as markdown; `[n]` markers become buttons that open source n. */
 const StaticContent = memo(({ content, sources, onCitationClick }: {
   content: string
   sources?: SourceChunk[]
@@ -77,36 +61,32 @@ const StaticContent = memo(({ content, sources, onCitationClick }: {
   <ReactMarkdown
     remarkPlugins={[remarkGfm]}
     components={{
-      p: ({ children }) => <p className="mb-4 last:mb-0 leading-relaxed">{children}</p>,
-      strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
-      ul: ({ children }) => <ul className="list-disc pl-5 mb-4 space-y-1">{children}</ul>,
-      ol: ({ children }) => <ol className="list-decimal pl-5 mb-4 space-y-1">{children}</ol>,
-      li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-      h1: ({ children }) => <h1 className="text-2xl font-bold mt-6 mb-3 text-foreground">{children}</h1>,
-      h2: ({ children }) => <h2 className="text-xl font-bold mt-5 mb-2.5 text-foreground">{children}</h2>,
-      h3: ({ children }) => <h3 className="text-lg font-semibold mt-4 mb-2 text-foreground">{children}</h3>,
+      p: ({ children }) => <p className="mb-4 last:mb-0">{children}</p>,
+      strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+      ul: ({ children }) => <ul className="mb-4 list-disc space-y-1 pl-5 last:mb-0">{children}</ul>,
+      ol: ({ children }) => <ol className="mb-4 list-decimal space-y-1 pl-5 last:mb-0">{children}</ol>,
+      h1: ({ children }) => <h3 className="mb-2 mt-5 text-[16px] font-semibold">{children}</h3>,
+      h2: ({ children }) => <h3 className="mb-2 mt-5 text-[16px] font-semibold">{children}</h3>,
+      h3: ({ children }) => <h3 className="mb-2 mt-4 text-[15px] font-semibold">{children}</h3>,
+      table: ({ children }) => (
+        <div className="mb-4 overflow-x-auto"><table className="w-full border-collapse text-[13px]">{children}</table></div>
+      ),
+      th: ({ children }) => <th className="border-b px-2 py-1.5 text-left font-medium">{children}</th>,
+      td: ({ children }) => <td className="border-b px-2 py-1.5">{children}</td>,
       a: ({ href, children }) => {
-        if (href && href.startsWith('#source-')) {
-          const number = parseInt(href.replace('#source-', ''), 10)
-          const citationIndex = sources?.findIndex((source) => source.number === number) ?? -1
-          if (sources && citationIndex >= 0 && onCitationClick) {
+        if (href?.startsWith('#source-')) {
+          const number = Number(href.slice('#source-'.length))
+          const index = sources?.findIndex((source) => source.number === number) ?? -1
+          if (sources && index >= 0 && onCitationClick) {
             return (
               <button
                 type="button"
-                onClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  onCitationClick(citationIndex, sources[citationIndex])
+                onClick={(event) => {
+                  event.preventDefault()
+                  onCitationClick(index, sources[index])
                 }}
-                className={cn(
-                  "inline-flex items-center justify-center rounded px-1.5 py-0.5 mx-0.5",
-                  "bg-primary/15 hover:bg-primary/25 active:bg-primary/35 text-primary",
-                  "text-xs font-semibold font-mono leading-none transition-colors duration-150",
-                  "border border-primary/20 hover:border-primary/30 align-middle shrink-0",
-                  "cursor-pointer"
-                )}
-                style={{ verticalAlign: 'baseline', position: 'relative', top: '-1px' }}
-                title="Xem nguồn"
+                className={CITATION_CHIP}
+                aria-label={`Xem nguồn ${number}`}
               >
                 {children}
               </button>
@@ -114,26 +94,17 @@ const StaticContent = memo(({ content, sources, onCitationClick }: {
           }
         }
         return (
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary hover:underline"
-          >
+          <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
             {children}
           </a>
         )
       },
-      code: ({ className, children }) => {
-        const match = /language-(\w+)/.exec(className || '')
-        return match ? (
-          <pre className="bg-muted p-4 rounded-xl overflow-x-auto text-sm my-4 font-mono">
-            <code>{children}</code>
-          </pre>
+      code: ({ className, children }) =>
+        /language-/.test(className || '') ? (
+          <pre className="my-4 overflow-x-auto rounded-lg bg-muted p-3 font-mono text-[13px]"><code>{children}</code></pre>
         ) : (
-          <code className="bg-muted px-1.5 py-0.5 rounded text-sm font-mono">{children}</code>
-        )
-      }
+          <code className="rounded bg-muted px-1 py-0.5 font-mono text-[13px]">{children}</code>
+        ),
     }}
   >
     {linkCitations(content, sources)}
@@ -141,28 +112,13 @@ const StaticContent = memo(({ content, sources, onCitationClick }: {
 ))
 StaticContent.displayName = 'StaticContent'
 
-/**
- * StreamingText component that switches between plain text and ReactMarkdown
- * - During streaming: plain text with smooth cursor animation (real-time updates)
- * - When complete: ReactMarkdown with rich formatting
- */
-export function StreamingText({
-  content,
-  isStreaming = false,
-  className,
-  sources,
-  onCitationClick
-}: StreamingTextProps) {
+export function StreamingText({ content, isStreaming = false, className, sources, onCitationClick }: StreamingTextProps) {
   return (
-    <div className={cn('prose dark:prose-invert max-w-none', className)}>
+    <div className={cn('text-foreground', className)}>
       {isStreaming ? (
         <StreamingContent content={content} />
       ) : (
-        <StaticContent
-          content={content}
-          sources={sources}
-          onCitationClick={onCitationClick}
-        />
+        <StaticContent content={content} sources={sources} onCitationClick={onCitationClick} />
       )}
     </div>
   )

@@ -9,8 +9,10 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/features/auth/store'
 import { chatAPI, conversationsAPI } from '@/features/chat/api'
+import { CONVERSATIONS_KEY } from '@/features/chat/hooks/use-conversations'
 import { useConversationStore } from '@/features/chat/stores/conversation-store'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
 import { createStreamingStateBuilder, ensureFlatSources, type RawCitationItem } from '@/features/chat/streaming'
@@ -70,6 +72,7 @@ function savedMessage(msg: { id: string; role: string; content: string; created_
 
 export function useChat() {
   const { activeConversationId, setActiveConversation } = useConversationStore()
+  const queryClient = useQueryClient()
   const { isAuthenticated } = useAuthStore()
   // Select stable actions only: the whole store would change on every update and loop with ChatView.
   const replaceSourcesForConversation = useSourcesStore((state) => state.replaceForConversation)
@@ -144,7 +147,11 @@ export function useChat() {
           streamingState: state.status,
           isStreaming: !['complete', 'stopped', 'error'].includes(state.status),
         })
-        if (type === 'done') patchMessage(userId, { unsaved: false })
+        if (type === 'done') {
+          patchMessage(userId, { unsaved: false })
+          // A new conversation, or one just named after its first question, appears in the sidebar.
+          void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY })
+        }
         if (type === 'token' && ++tokens % STREAM_PAINT_INTERVAL_TOKENS === 0) await waitForNextPaint()
       }
       if (!abortController.signal.aborted && !builder.getState().finalized) fail(DISCONNECTED)
@@ -162,7 +169,7 @@ export function useChat() {
         setIsLoading(false)
       }
     }
-  }, [finishCurrentAssistantMessage, patchMessage])
+  }, [finishCurrentAssistantMessage, patchMessage, queryClient])
 
   const loadConversation = useCallback(async (id: string) => {
     try {
@@ -248,14 +255,6 @@ export function useChat() {
     await streamAnswer(content, activeConversationId, user.id, assistant.id)
   }, [activeConversationId, cleanup, isCreatingConversation, isLoading, sendFirstQuestion, streamAnswer])
 
-  const clearMessages = useCallback(() => {
-    cleanup()
-    setMessages([])
-    setActiveConversation(null)
-    setError(null)
-    resetSources()
-  }, [setActiveConversation, cleanup, resetSources])
-
   const retryMessage = useCallback(() => {
     if (failedMessage) sendMessage(failedMessage)
   }, [failedMessage, sendMessage])
@@ -275,7 +274,6 @@ export function useChat() {
     isOptimistic: isCreatingConversation,
     sendMessage,
     stopGenerating,
-    clearMessages,
     retryMessage,
     activeConversationId,
     isRetryable: failedMessage !== null,

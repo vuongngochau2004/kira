@@ -4,6 +4,7 @@ import { chatAPI, conversationsAPI } from '@/features/chat/api'
 import { useAuthStore } from '@/features/auth/store'
 import { useConversationStore } from '@/features/chat/stores/conversation-store'
 import { useChat } from '@/features/chat/hooks/use-chat'
+import { QueryWrapper } from '@/test/query-wrapper'
 
 vi.mock('@/features/chat/api', () => ({
   chatAPI: { streamMessage: vi.fn() },
@@ -35,7 +36,7 @@ describe('useChat first conversation', () => {
     }))
     vi.mocked(conversationsAPI.get).mockResolvedValue(conversation)
 
-    const { result } = renderHook(() => useChat())
+    const { result } = renderHook(() => useChat(), { wrapper: QueryWrapper })
     act(() => { void result.current.sendMessage('Question') })
     await waitFor(() => expect(result.current.isLoading).toBe(true))
 
@@ -71,7 +72,7 @@ describe('useChat first conversation', () => {
       yield { type: 'done' as const, data: { conversation_id: 'conversation-1', message_id: 'm1' } }
     })
 
-    const { result } = renderHook(() => useChat())
+    const { result } = renderHook(() => useChat(), { wrapper: QueryWrapper })
     await act(async () => { await result.current.sendMessage('Question') })
     await waitFor(() => expect(result.current.messages.some((message) => message.content === 'Final')).toBe(true))
     expect(result.current.messages.find((message) => message.role === 'user')?.unsaved).toBe(false)
@@ -102,7 +103,7 @@ describe('useChat first conversation', () => {
       }
     )())
 
-    const { result } = renderHook(() => useChat())
+    const { result } = renderHook(() => useChat(), { wrapper: QueryWrapper })
     await waitFor(() => expect(conversationsAPI.get).toHaveBeenCalledWith(conversation.id))
     act(() => { void result.current.sendMessage('Question') })
     await waitFor(() => expect(result.current.messages.some((message) => message.content === 'Draft')).toBe(true))
@@ -128,7 +129,7 @@ describe('useChat first conversation', () => {
       yield { type: 'done' as const, data: { conversation_id: 'conversation-1', message_id: 'm1' } }
     })
 
-    const { result } = renderHook(() => useChat())
+    const { result } = renderHook(() => useChat(), { wrapper: QueryWrapper })
     await act(async () => { await result.current.sendMessage('Question') })
 
     expect(result.current.error).toBe('Server busy')

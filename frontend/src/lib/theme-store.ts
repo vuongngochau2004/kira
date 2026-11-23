@@ -13,7 +13,7 @@ interface ThemeState {
 const useThemeStore = create<ThemeState>()(
   persist(
     (set, get) => ({
-      theme: 'dark',
+      theme: 'system',
 
       setTheme: (theme: Theme) => {
         set({ theme })

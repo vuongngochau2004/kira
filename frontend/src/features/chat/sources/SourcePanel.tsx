@@ -1,102 +1,94 @@
-/**
- * Source Panel Component
- * Displays a NotebookLM-style source list.
- */
+'use client'
 
-"use client";
+import { useEffect, useRef } from 'react'
+import { X } from 'lucide-react'
+import { IconButton } from '@/components/ui/icon-button'
+import { CitationPagePreview } from '@/features/chat/sources/CitationPagePreview'
+import { readableExcerpt } from '@/features/chat/sources/excerpt'
+import { useSourcesStore } from '@/features/chat/stores/sources-store'
+import { DocumentPreviewDialog } from '@/features/documents/components/DocumentPreviewDialog'
+import { useDocumentOpener } from '@/features/documents/hooks/use-document-opener'
+import { fileExtension } from '@/features/documents/file-types'
+import { cn } from '@/lib/utils'
 
-import { useMemo, useCallback, useState } from "react";
-import { cn } from "@/lib/utils";
+type Source = ReturnType<typeof useSourcesStore.getState>['sources'][number]
 
-import { useSourcePanelState } from "@/features/chat/sources/use-source-panel-state";
-import { SourceList } from "@/features/chat/sources/SourceList";
-import { DocumentPreviewDialog } from "@/features/documents/components/DocumentPreviewDialog";
-
-import type { GroupedSource } from "@/features/chat/sources/types";
-
-export function SourcePanel({ isOpen }: SourcePanelProps) {
-  const { state, store, expandDocument } = useSourcePanelState();
-  const [previewDocument, setPreviewDocument] = useState<{
-    id: string;
-    filename: string;
-  } | null>(null);
-
-  const groupedSources = useMemo(() => {
-    const groups: Record<string, GroupedSource> = {};
-
-    store.sources.forEach((source) => {
-      const key = source.document_id || source.title;
-
-      if (!groups[key]) {
-        groups[key] = {
-          document_id: source.document_id || null,
-          title: source.title,
-          type: source.type,
-          maxScore: source.score,
-          chunks: [],
-        };
-      }
-
-      groups[key].chunks.push({
-        id: source.id,
-        snippet: source.snippet,
-        page: source.page,
-        score: source.score,
-        boxes: source.boxes,
-      });
-
-      if (source.score > groups[key].maxScore) {
-        groups[key].maxScore = source.score;
-      }
-    });
-
-    return Object.values(groups);
-  }, [store.sources]);
-
-  const handleDocumentExpand = useCallback(
-    (documentKey: string) => {
-      const wasExpanded = state.expandedDocument === documentKey;
-      const nextDocument = wasExpanded ? null : documentKey;
-      if (wasExpanded) {
-        store.setActiveSourceId(null);
-      }
-      expandDocument(nextDocument);
-    },
-    [state.expandedDocument, store, expandDocument],
-  );
-
-  const isExpanded = isOpen !== undefined ? isOpen : store.isOpen;
+function SourceCard({ source, active, onOpen }: { source: Source; active: boolean; onOpen: () => void }) {
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  }, [active])
+  const isPdf = fileExtension(source.title) === 'pdf'
 
   return (
-    <aside
-      className={cn(
-        "relative flex min-w-0 bg-background border-l transition-all duration-300 ease-in-out shrink-0 h-full overflow-hidden",
-        isExpanded ? "w-full" : "w-0",
-      )}
+    <article
+      ref={ref}
+      aria-current={active ? 'true' : undefined}
+      className={cn('scroll-mt-3 space-y-3 rounded-lg p-3 transition-colors', active ? 'bg-accent/60' : 'hover:bg-accent/30')}
     >
-      {isExpanded && (
-        <SourceList
-          groupedSources={groupedSources}
-          expandedDocument={state.expandedDocument}
-          activeSourceId={store.activeSourceId}
-          onDocumentExpand={handleDocumentExpand}
-          onClose={() => store.setIsOpen(false)}
-          onDocumentPreview={(documentId, filename) => {
-            setPreviewDocument({ id: documentId, filename });
-          }}
-        />
+      <header className="flex items-center gap-2.5">
+        {source.number !== undefined && (
+          <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded bg-foreground/10 px-1 font-mono text-[11px] font-medium">
+            {source.number}
+          </span>
+        )}
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={source.title}>{source.title}</span>
+        {source.page !== undefined && <span className="shrink-0 font-mono text-[11px] text-muted-foreground">trang {source.page}</span>}
+      </header>
+      {source.headingPath.length > 0 && (
+        <p className="truncate text-[12px] text-muted-foreground" title={source.headingPath.join(' › ')}>
+          {source.headingPath.join(' › ')}
+        </p>
       )}
-      <DocumentPreviewDialog
-        documentId={previewDocument?.id ?? null}
-        filename={previewDocument?.filename ?? ""}
-        isOpen={previewDocument !== null}
-        onClose={() => setPreviewDocument(null)}
-      />
-    </aside>
-  );
+      {isPdf && source.document_id && (
+        <CitationPagePreview documentId={source.document_id} page={source.page} boxes={source.boxes} />
+      )}
+      {source.snippet.trim() && (
+        <p className="max-h-48 overflow-y-auto whitespace-pre-line break-words rounded-md bg-muted px-3 py-2.5 text-[13px] leading-relaxed text-foreground/85">
+          {readableExcerpt(source.snippet)}
+        </p>
+      )}
+      {source.document_id && (
+        <button type="button" onClick={onOpen} className="text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+          Mở tài liệu
+        </button>
+      )}
+    </article>
+  )
 }
 
-interface SourcePanelProps {
-  isOpen?: boolean;
-  onToggle?: () => void;
+/** The sources of the answer in focus, in citation order; the clicked one is scrolled to and marked. */
+export function SourcePanel() {
+  const sources = useSourcesStore((state) => state.sources)
+  const activeSourceId = useSourcesStore((state) => state.activeSourceId)
+  const setOpen = useSourcesStore((state) => state.setIsOpen)
+  const opener = useDocumentOpener()
+
+  return (
+    <section aria-label="Nguồn trích dẫn" className="flex h-full min-w-0 flex-col bg-sidebar">
+      <div className="flex h-11 shrink-0 items-center justify-between border-b pl-4 pr-2">
+        <h2 className="text-[13px] font-medium">
+          Nguồn {sources.length > 0 && <span className="ml-1 font-mono text-[11px] text-muted-foreground">{sources.length}</span>}
+        </h2>
+        <IconButton label="Đóng panel nguồn" onClick={() => setOpen(false)}>
+          <X aria-hidden="true" />
+        </IconButton>
+      </div>
+      {sources.length === 0 ? (
+        <p className="px-4 py-10 text-center text-[13px] text-muted-foreground">Câu trả lời có trích dẫn sẽ hiện nguồn ở đây.</p>
+      ) : (
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
+          {sources.map((source) => (
+            <SourceCard
+              key={source.id}
+              source={source}
+              active={source.id === activeSourceId}
+              onOpen={() => source.document_id && opener.open({ id: source.document_id, filename: source.title, file_type: fileExtension(source.title) })}
+            />
+          ))}
+        </div>
+      )}
+      <DocumentPreviewDialog {...opener.previewProps} />
+    </section>
+  )
 }

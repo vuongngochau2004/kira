@@ -1,27 +1,37 @@
 import { create } from 'zustand'
-import type { CitationBox } from '@/features/chat/sources/types'
 
-interface SourceItem {
-  id: string
-  type: 'pdf' | 'docx' | 'web'
-  title: string
-  snippet: string
-  page?: number
-  score: number
-  document_id?: string
-  boxes?: CitationBox[]
+/** Where a citation sits on a PDF page, in PDF points (origin top-left). */
+export interface CitationBox {
+  page: number
+  bbox: [number, number, number, number]
 }
 
+/** One cited passage as the source panel shows it. */
+interface SourceItem {
+  id: string
+  /** The `[n]` the answer uses for it */
+  number?: number
+  title: string
+  snippet: string
+  /** First page; DOCX/TXT/MD citations have none */
+  page?: number
+  headingPath: string[]
+  document_id?: string
+  boxes: CitationBox[]
+}
+
+/** A citation as the backend or `ensureFlatSources` hands it over. */
 interface RawSourceItem {
   id?: string
   chunk_id?: string
+  number?: number
   title?: string
   source?: string
   filename?: string
   snippet?: string
   content?: string
   page_number?: number
-  score?: number
+  heading_path?: string[]
   document_id?: string
   boxes?: CitationBox[]
   [key: string]: unknown
@@ -40,57 +50,25 @@ interface SourcesState {
   reset: () => void
 }
 
-function getSourceType(title: string, documentId?: string | null): 'pdf' | 'docx' | 'web' {
-  const normalizedTitle = title.toLowerCase()
-
-  if (normalizedTitle.endsWith('.docx') || normalizedTitle.endsWith('.doc')) {
-    return 'docx'
-  }
-
-  if (normalizedTitle.startsWith('http') || documentId === 'web') {
-    return 'web'
-  }
-
-  return 'pdf'
-}
-
 function mapSources(rawSources: RawSourceItem[] | null | undefined): SourceItem[] {
-  return (rawSources ?? []).map((source, idx) => {
+  return (rawSources ?? []).map((source, index) => {
     const title = source.title || source.filename || source.source || 'Tài liệu'
-    const documentId = source.document_id
     return {
-      id: source.chunk_id || source.id || `${documentId || title}-source-${idx}`,
-      type: getSourceType(title, documentId),
+      id: source.chunk_id || source.id || `${source.document_id || title}-source-${index}`,
+      number: source.number,
       title,
       snippet: source.snippet || source.content || '',
       // DOCX/TXT citations have no page; never invent one from the chunk index.
       page: source.page_number,
-      score: typeof source.score === 'number' ? source.score : 0,
-      document_id: documentId,
+      headingPath: source.heading_path ?? [],
+      document_id: source.document_id,
       boxes: source.boxes ?? [],
     }
   })
 }
 
-function areSourcesEqual(left: SourceItem[], right: SourceItem[]): boolean {
-  if (left.length !== right.length) {
-    return false
-  }
-
-  return left.every((source, index) => {
-    const candidate = right[index]
-    return (
-      source.id === candidate.id &&
-      source.type === candidate.type &&
-      source.title === candidate.title &&
-      source.snippet === candidate.snippet &&
-      source.page === candidate.page &&
-      source.score === candidate.score &&
-      source.document_id === candidate.document_id &&
-      JSON.stringify(source.boxes ?? []) === JSON.stringify(candidate.boxes ?? [])
-    )
-  })
-}
+const sameSources = (left: SourceItem[], right: SourceItem[]): boolean =>
+  JSON.stringify(left) === JSON.stringify(right)
 
 export const useSourcesStore = create<SourcesState>((set) => ({
   sources: [],
@@ -101,59 +79,33 @@ export const useSourcesStore = create<SourcesState>((set) => ({
   setSources: (rawSources) =>
     set((state) => {
       const sources = mapSources(rawSources)
-      const activeSourceId = state.activeSourceId && sources.some((source) => source.id === state.activeSourceId)
-        ? state.activeSourceId
-        : null
-
-      if (areSourcesEqual(state.sources, sources) && state.activeSourceId === activeSourceId) {
-        return state
-      }
-
+      const activeSourceId = sources.some((source) => source.id === state.activeSourceId) ? state.activeSourceId : null
+      if (sameSources(state.sources, sources) && state.activeSourceId === activeSourceId) return state
       return { sources, activeSourceId }
     }),
 
   replaceForConversation: (conversationId, rawSources) =>
     set((state) => {
       const sources = mapSources(rawSources)
-      const isSameConversation = state.conversationId === conversationId
-      const activeSourceId = isSameConversation &&
-        state.activeSourceId &&
-        sources.some((source) => source.id === state.activeSourceId)
-          ? state.activeSourceId
-          : null
-
-      if (
-        state.conversationId === conversationId &&
-        state.activeSourceId === activeSourceId &&
-        areSourcesEqual(state.sources, sources)
-      ) {
+      const keepActive = state.conversationId === conversationId && sources.some((source) => source.id === state.activeSourceId)
+      const activeSourceId = keepActive ? state.activeSourceId : null
+      if (state.conversationId === conversationId && state.activeSourceId === activeSourceId && sameSources(state.sources, sources)) {
         return state
       }
-
-      return {
-        conversationId,
-        sources,
-        activeSourceId,
-      }
+      return { conversationId, sources, activeSourceId }
     }),
 
   setIsOpen: (isOpen) => set({ isOpen }),
-  
+
   toggleOpen: () => set((state) => ({ isOpen: !state.isOpen })),
 
   setActiveSourceId: (activeSourceId) => set({ activeSourceId }),
 
   reset: () =>
     set((state) => {
-      if (
-        state.sources.length === 0 &&
-        state.conversationId === null &&
-        !state.isOpen &&
-        state.activeSourceId === null
-      ) {
+      if (state.sources.length === 0 && state.conversationId === null && !state.isOpen && state.activeSourceId === null) {
         return state
       }
-
       return { sources: [], conversationId: null, isOpen: false, activeSourceId: null }
     }),
 }))
