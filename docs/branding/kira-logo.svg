@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 215 64" role="img" aria-labelledby="title">
+  <title id="title">KIRA</title>
+  <g fill="#171717">
+    <path d="m8 18 28-11 20 8-28 11zm0 14 28-11 20 8-15 6-11-4-13 5zm0 14 28-11 20 8-28 11z"/>
+    <path d="M79 15h7v14l13-14h9L93 31l16 18h-9L86 33v16h-7zm37 0h7v34h-7z"/>
+    <path fill-rule="evenodd" d="M133 15h15c8 0 13 4.3 13 11 0 5-2.8 8.5-7 10l9 13h-8.5l-8-12H140v12h-7zm7 6v10h8c3.8 0 6-1.8 6-5s-2.2-5-6-5zM181 15h7l14 34h-7.6l-3-7.5h-14L174.5 49H167zm-1.2 20.5h9.4l-4.7-12z"/>
+  </g>
+</svg>

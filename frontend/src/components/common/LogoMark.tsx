@@ -1,14 +1,16 @@
 import { cn } from '@/lib/utils'
 
-/** The KIRA mark: a monochrome tile with a K. */
 export function LogoMark({ size = 20, className }: { size?: number; className?: string }) {
   return (
-    <span
+    <svg
       aria-hidden="true"
-      className={cn('inline-flex shrink-0 items-center justify-center rounded-[5px] bg-foreground font-mono font-medium text-background', className)}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.55) }}
+      className={cn('shrink-0 text-foreground', className)}
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="currentColor"
     >
-      K
-    </span>
+      <path d="m8 18 28-11 20 8-28 11zm0 14 28-11 20 8-15 6-11-4-13 5zm0 14 28-11 20 8-28 11z" />
+    </svg>
   )
 }
