@@ -6,6 +6,8 @@ from pathlib import Path
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from kira.core.egress import external_services
+
 # Repository root (backend/kira/config.py -> repo). The .env file lives here.
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,6 +32,9 @@ class Settings(BaseSettings):
     # ----- Application -----
     app_name: str = "kira"
     app_env: str = "development"
+    # Production refuses service hosts outside private networks unless listed here (comma-separated;
+    # ".example.vn" allows subdomains). For self-hosted model servers reachable under a public domain.
+    egress_allowed_hosts: str = ""
     debug: bool = True
     api_host: str = "0.0.0.0"
     backend_port: int = 8006
@@ -49,7 +54,6 @@ class Settings(BaseSettings):
     qdrant_host: str = "localhost"
     qdrant_port: int = 6333
     qdrant_collection: str = "document_chunks"
-    retrieval_min_score_threshold: float = 0.65
 
     # ----- Redis / Celery -----
     celery_broker_url: str = "redis://localhost:6379/0"
@@ -124,6 +128,30 @@ class Settings(BaseSettings):
         """Fail fast when production runs with a known default JWT secret."""
         if self.app_env == "production" and self.jwt_secret_key in _DEFAULT_JWT_SECRETS:
             raise ValueError("APP_ENV=production requires a non-default JWT_SECRET_KEY")
+        return self
+
+    @model_validator(mode="after")
+    def reject_external_services_in_production(self) -> "Settings":
+        """KIRA calls no external API: production refuses to start with a service outside the deployment."""
+        if self.app_env != "production":
+            return self
+        services = {
+            "POSTGRES_HOST": self.postgres_host,
+            "QDRANT_HOST": self.qdrant_host,
+            "MINIO_ENDPOINT": self.minio_endpoint,
+            "CELERY_BROKER_URL": self.celery_broker_url,
+            "CELERY_RESULT_BACKEND": self.celery_result_backend,
+            "TEI_BASE_URL": self.tei_base_url,
+            "TEI_RERANK_BASE_URL": self.tei_rerank_base_url,
+            "LLM_BASE_URL": self.llm_base_url,
+            "OCR_BASE_URL": self.ocr_base_url if self.ocr_enabled else "",
+        }
+        outside = external_services(services, set(self.egress_allowed_hosts.split(",")))
+        if outside:
+            raise ValueError(
+                "APP_ENV=production refuses services outside the deployment: "
+                f"{', '.join(outside)}. List self-hosted ones in EGRESS_ALLOWED_HOSTS."
+            )
         return self
 
     def _postgres_url(self, scheme: str) -> str:

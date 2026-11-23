@@ -348,6 +348,10 @@ từ 4–6 xuống 1–2.
 Chạy bằng `make eval-docs` trên máy dev. Mọi PR đụng tới ingestion, retrieval hay prompt phải đính kèm bảng so
 sánh với baseline.
 
+> **Đã triển khai ở giai đoạn 6** (`backend/kira/evaluation/`, `eval/`). Recall, citation precision, tỉ lệ
+> "không tìm thấy" đúng và độ trễ được tính tất định; độ đúng của câu trả lời do LLM tự host chấm. Golden set v0
+> mới có 21 câu trên 3 tài liệu; CER và tỉ lệ giữ cấu trúc bảng chưa đo được vì chưa có OCR.
+
 ---
 
 ## 7. Lộ trình
@@ -361,7 +365,7 @@ sánh với baseline.
 | **4. Trải nghiệm trích dẫn và admin** (1–2 tuần) | PDF viewer tô sáng bbox; trang admin hiển thị OCR confidence và nút xử lý lại; kiểm tra cấu hình production | Kịch bản demo chạy hết mà không cần can thiệp tay |
 | **5. (Có điều kiện) Agentic** | Chỉ khi thỏa §4.4 "Khi nào mới thêm tính agentic" | Eval lớp multi-hop tăng mà các lớp khác không giảm |
 
-### 7.1 Trạng thái rebuild (nhánh `rebuild/v2`, cập nhật 2026-11-22)
+### 7.1 Trạng thái rebuild (nhánh `rebuild/v2`, cập nhật 2026-11-23)
 
 Đánh số theo plan rebuild: 0 chuẩn bị · 1 đập · 2 ingestion · 3 hybrid search · 4 workflow trả lời · 5 frontend
 trích dẫn · 6 eval và vận hành on-prem · 7 quét dọn và review.
@@ -374,8 +378,8 @@ trích dẫn · 6 eval và vận hành on-prem · 7 quét dọn và review.
 | 3. Hybrid search | Xong | Đã chạy thật (xem bên dưới) |
 | 4. Workflow trả lời | Xong | Đã chạy thật với LLM tự host (xem bên dưới) |
 | 5. Frontend trích dẫn | Xong | Kiểm tra toạ độ tô sáng trên PDF thật (xem bên dưới) |
-| 6. Eval và vận hành on-prem | **Tiếp theo** | |
-| 7 | Chưa làm | |
+| 6. Eval và vận hành on-prem | Xong | Baseline đầu tiên (xem bên dưới) |
+| 7. Quét dọn và review | **Tiếp theo** | |
 
 **Kết quả chạy thật giai đoạn 2** (API → Celery `documents.parse` → `documents.index` → TEI thật → Qdrant + Postgres):
 
@@ -431,6 +435,38 @@ Phát hiện khi chạy thật:
 tải ảnh trang qua API rồi vẽ khung theo đúng công thức của frontend: khung trùng khít đoạn Điều 2 trên doc13.
 Lần đầu khung kéo cả khối "Nơi nhận" và chữ ký vào (section Điều 2 chạy tới hết trang); đã loại vùng này khỏi
 chunk. Giao diện chưa được mở trên trình duyệt (máy đang báo thiếu tài nguyên cho `next dev`).
+
+**Baseline giai đoạn 6** (`make eval-docs`, golden set v0: 21 câu trên doc13, DOCX, doc04; hai lần chạy cho cùng
+kết quả):
+
+| Chỉ số | Tất cả | Chỉ tài liệu số (q01–q11) | Mục tiêu |
+|---|---|---|---|
+| Retrieval recall | 59% | 86% | ≥ 90% |
+| Citation precision | 83% | 100% | ≥ 90% |
+| Đúng hoặc đúng một phần (LLM judge) | 69% | 91% | ≥ 85% |
+| "Không tìm thấy" đúng (q17–q21) | 100% | | ≥ 90% |
+| Token đầu tiên, p95 | 13.7 s | | ≤ 3 s |
+
+Đọc kết quả:
+
+- **Bản scan (q12–q16) trượt hết** vì doc04 chỉ có text layer rác. Đây là phần việc của OCR, đúng như dự kiến.
+- **Ngưỡng `ANSWER_MIN_SCORE` đang ở sát ranh giới.** Ở q11, retrieval xếp đúng đoạn lên đầu nhưng điểm rerank
+  chỉ 0.13, dưới ngưỡng 0.15, nên câu trả lời thành "không tìm thấy". Câu bẫy q20 ("bản chính" so với "bản sao"
+  trong bảng) có điểm 0.125. Hạ ngưỡng xuống 0.1 thì q11 đúng nhưng q20 bị tính sai, vì LLM nói "không có thông
+  tin" mà vẫn trích dẫn [1]. Giữ 0.15 cho tới khi golden set đủ lớn để chỉnh ngưỡng.
+- **Câu hỏi gộp hai ý (q10)** chỉ lấy được ý thứ nhất: reranker chấm đoạn trong bảng DOCX dưới ngưỡng khi câu hỏi
+  còn chứa ý khác.
+- **Độ trễ**: gần như toàn bộ là rerank trên gateway (khoảng 8–12 s cho 12 đoạn, kể cả câu không có đáp án).
+  Muốn đạt ≤ 3 s cần reranker chạy GPU; LLM ra token đầu sau khoảng 0.3 s.
+- Golden set v0 còn quá nhỏ (mục tiêu §6 là 100–150 câu trên 30–50 tài liệu), nên các số trên chỉ để so sánh
+  giữa các lần thay đổi, chưa nói lên chất lượng thật.
+
+**Vận hành on-prem (giai đoạn 6)**: `docker-compose.onprem.yml` + `make deploy-onprem` chạy TEI embedding, TEI
+rerank và vLLM cạnh app trên một máy GPU (OCR vẫn là server riêng, có hợp đồng API trong `docs/deployment.md`).
+`APP_ENV=production` từ chối khởi động nếu Postgres, Qdrant, MinIO, Redis, TEI, LLM hoặc OCR trỏ ra host ngoài
+mạng nội bộ mà không có trong `EGRESS_ALLOWED_HOSTS` (`kira/core/egress.py`). Gateway `dutai.io.vn` hiện tại
+cần được khai báo ở biến này khi chạy production. Compose đã được kiểm tra bằng `docker compose config`, chưa
+chạy thật trên máy GPU.
 
 - **Dữ liệu dev**: user `tester@example.org`, 3 tài liệu trên, đã index theo layout hybrid; hạ tầng (Postgres,
   Qdrant 1.19, MinIO, Redis) đang chạy, backend và worker đã tắt.

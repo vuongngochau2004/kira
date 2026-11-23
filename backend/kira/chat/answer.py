@@ -35,7 +35,11 @@ _REWRITE_MAX_TOKENS = 128
 
 @dataclass(frozen=True)
 class AnswerEvent:
-    """``status`` and ``token`` go to the client as they are; ``final`` carries the checked result."""
+    """``status`` and ``token`` go to the client as they are; ``final`` carries the checked result.
+
+    ``final.data``: ``answer``, ``citations``, ``metadata`` (saved with the message) and ``sources``
+    (the ``SearchHit`` list the LLM was given; used by the evaluation, never sent to the client).
+    """
 
     kind: Literal["status", "token", "final"]
     data: dict[str, Any]
@@ -111,5 +115,6 @@ class AnswerQuestion:
         if metadata["uncited"]:
             logger.warning("Answer cites none of its %d sources", len(sources))
         return AnswerEvent(
-            "final", {"answer": answer, "citations": citations, "metadata": metadata}
+            "final",
+            {"answer": answer, "citations": citations, "metadata": metadata, "sources": sources},
         )

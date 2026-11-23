@@ -72,6 +72,7 @@ async def test_answer_streams_tokens_then_a_checked_final_result() -> None:
         "sources": 2,
         "uncited": False,
     }
+    assert [hit.id for hit in final["sources"]] == ["p1", "p2"]
     sources_prompt = llm.prompts[0][-1]["content"]
     assert "[1] quy-che.pdf — QUY CHẾ > Điều 1 (trang 1)" in sources_prompt
     assert "[2] quy-che.pdf" in sources_prompt and "Nội dung số 3" not in sources_prompt

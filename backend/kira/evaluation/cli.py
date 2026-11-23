@@ -1,0 +1,91 @@
+"""Run the golden set against the real stack (Qdrant, TEI, LLM) as one user.
+
+    python -m kira.evaluation.cli --golden ../eval/golden.json --user eval@example.org \\
+        [--only q01,q02] [--no-judge] [--out results.json]
+
+The golden set's documents must already be uploaded and processed for that user (see eval/README.md).
+Questions run one after another. Exit code: 0 when every gated metric meets its target, 1 when one misses
+it, 2 when the run could not start.
+"""
+
+import argparse
+import asyncio
+import json
+from dataclasses import asdict
+from pathlib import Path
+from uuid import UUID
+
+from kira.auth.repository import SqlAlchemyUserAccountRepository
+from kira.constants import DocumentStatus
+from kira.db.session import async_session_factory
+from kira.deps import answer_service, document_repository, get_llm
+from kira.evaluation.golden import GoldenQuestion, GoldenSetError, load_golden
+from kira.evaluation.judge import AnswerJudge
+from kira.evaluation.report import render, summarize
+from kira.evaluation.runner import EvalRunner
+
+
+async def _user_files(email: str) -> tuple[UUID, set[str]] | None:
+    async with async_session_factory() as session:
+        user = await SqlAlchemyUserAccountRepository(session).get_by_email(email)
+        if user is None:
+            return None
+        documents, _ = await document_repository(session).list_documents(
+            user.id, status=DocumentStatus.COMPLETED.value, limit=10_000
+        )
+    return user.id, {document.filename for document in documents}
+
+
+async def evaluate(
+    questions: list[GoldenQuestion], email: str, judge: bool, out: Path | None
+) -> int:
+    found = await _user_files(email)
+    if found is None:
+        print(f"No user {email}; register it and upload the golden set documents first")
+        return 2
+    user_id, files = found
+    missing = sorted(set().union(*(q.files for q in questions)) - files)
+    if missing:
+        print(f"Not processed for {email} (their questions will score 0): {', '.join(missing)}")
+
+    runner = EvalRunner(answer_service(), AnswerJudge(get_llm()) if judge else None)
+    results = []
+    for question in questions:
+        result = await runner.run(question, user_id)
+        print(f"{question.id}: {'error' if result.error else f'{result.total_seconds:.1f} s'}")
+        results.append(result)
+
+    metrics = summarize(results)
+    print()
+    print(render(results, metrics))
+    if out:
+        report = {
+            "metrics": [asdict(m) for m in metrics],
+            "questions": [asdict(r) for r in results],
+        }
+        out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"\nWrote {out}")
+    return 1 if any(metric.passed is False for metric in metrics) else 0
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="python -m kira.evaluation.cli")
+    parser.add_argument("--golden", type=Path, required=True, help="golden set JSON file")
+    parser.add_argument("--user", required=True, help="email of the user owning the documents")
+    parser.add_argument("--only", help="comma-separated question ids")
+    parser.add_argument("--no-judge", action="store_true", help="skip the LLM correctness judge")
+    parser.add_argument("--out", type=Path, help="write metrics and per-question results as JSON")
+    args = parser.parse_args()
+    try:
+        questions = load_golden(args.golden)
+    except GoldenSetError as exc:
+        print(exc)
+        raise SystemExit(2) from exc
+    if args.only:
+        wanted = set(args.only.split(","))
+        questions = [q for q in questions if q.id in wanted]
+    raise SystemExit(asyncio.run(evaluate(questions, args.user, not args.no_judge, args.out)))
+
+
+if __name__ == "__main__":
+    main()

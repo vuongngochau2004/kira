@@ -4,7 +4,7 @@ SHELL := /bin/bash
         infra-logs deploy deploy-logs deploy-stop install install-backend install-frontend db-reset \
         db-migrate db-revision test test-backend test-integration test-frontend lint lint-backend \
         lint-frontend format format-backend format-frontend clean clean-backend clean-frontend \
-        build build-frontend up down setup
+        build build-frontend up down setup deploy-onprem deploy-onprem-stop eval-docs
 
 # Default target
 .DEFAULT_GOAL := help
@@ -95,6 +95,17 @@ deploy-stop: ## Stop app containers (infrastructure keeps running)
 	@docker compose --profile app rm -f frontend worker api
 	@printf "$(GREEN)App containers stopped$(NC)\n"
 
+ONPREM := docker compose -f docker-compose.yml -f docker-compose.onprem.yml --profile app
+
+deploy-onprem: ## Run app + model servers (TEI x2, vLLM) on this GPU machine; needs VLLM_MODEL in .env
+	@printf "$(BLUE)Starting KIRA with on-prem model servers...$(NC)\n"
+	@$(ONPREM) up -d --build
+	@$(ONPREM) ps
+
+deploy-onprem-stop: ## Stop app containers and model servers (infrastructure keeps running)
+	@$(ONPREM) stop frontend worker api vllm tei-rerank tei-embed
+	@$(ONPREM) rm -f frontend worker api vllm tei-rerank tei-embed
+
 ##@ Installation
 
 install: install-backend install-frontend ## Install both backend and frontend dependencies
@@ -142,6 +153,11 @@ test-integration: ## Run backend integration tests (needs `make infra`)
 test-frontend: ## Run frontend tests
 	@echo "$(BLUE)Running frontend tests...$(NC)"
 	@cd $(FRONTEND_DIR) && npm test
+
+eval-docs: ## Run the golden set against the running stack. Usage: make eval-docs EVAL_USER=you@org [EVAL_ARGS="--only q01"]
+	@test -n "$(EVAL_USER)" || (echo "Set EVAL_USER to the email that owns the golden set documents"; exit 2)
+	@cd $(BACKEND_DIR) && source .venv/bin/activate && python -m kira.evaluation.cli \
+		--golden ../eval/golden.json --user "$(EVAL_USER)" --out ../eval/results.json $(EVAL_ARGS)
 
 lint: lint-backend lint-frontend ## Run all linters
 

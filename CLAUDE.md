@@ -34,8 +34,10 @@ backend/                 Python service (pyproject.toml, uv.lock, alembic.ini, D
   tests/unit/<feature>/  unit tests, mirroring kira/<feature>/
   tests/integration/     tests that need Docker services (marker: integration)
 frontend/                Next.js app (src/app routes, src/features, src/components, src/lib)
-docs/                    repositioning proposal and rebuild allowlist
+docs/                    repositioning proposal, deployment guide, rebuild allowlist
+eval/                    golden set (golden.json) and how to run it (README.md)
 docker-compose.yml       infrastructure + app profile
+docker-compose.onprem.yml  model servers (TEI x2, vLLM) for `make deploy-onprem`
 Makefile                 all common commands (run `make help`)
 ```
 
@@ -58,6 +60,8 @@ kira/
   search/          sparse.py (Vietnamese BM25 vectors), service.py (SearchDocuments), router (POST /search)
   chat/            answer.py (AnswerQuestion workflow), citations.py (marker check), prompts.py, sse.py,
                    router (conversation CRUD + stream), messages.py (persistence), repository, history
+  evaluation/      golden.py (golden set + evidence matching), runner.py (per-question scoring),
+                   judge.py (LLM judge), report.py (metrics), cli.py (`make eval-docs`)
 ```
 
 Every feature uses the same file names where they apply:
@@ -105,6 +109,8 @@ Also:
 | Wiring of anything | `backend/kira/deps.py` |
 | SSE event shape | `backend/kira/chat/sse.py` + `frontend/src/features/chat/streaming/` + `features/chat/api.ts` |
 | Answer prompt / thresholds | `backend/kira/chat/prompts.py`, `chat/answer.py`, `ANSWER_*` settings |
+| Golden set / eval metrics | `eval/golden.json`, `backend/kira/evaluation/` |
+| Deployment, production checks | `docker-compose*.yml`, `docs/deployment.md`, `kira/core/egress.py` |
 
 ## Runtime Behavior
 
@@ -157,7 +163,8 @@ Documents: `GET /{id}/pages` (per-page OCR info), `POST /{id}/process` (parse + 
 ## Configuration Notes
 
 - `.env` lives at the repo root; `kira/config.py` reads it from there (or from the working directory).
-- `JWT_SECRET_KEY` is required. `APP_ENV=production` rejects known default secrets.
+- `JWT_SECRET_KEY` is required. `APP_ENV=production` rejects known default secrets and any service host outside
+  private networks that is not listed in `EGRESS_ALLOWED_HOSTS` (`kira/core/egress.py`).
 - Ports: backend `8006`, frontend dev `3001`, Docker frontend `3002`, PostgreSQL host port from `.env`.
 - Qdrant vector size (`TEI_EMBEDDING_DIM`, default 1024) must match the embedding output.
 
@@ -178,7 +185,11 @@ make test-frontend     # vitest
 make lint              # ruff + eslint
 make format            # ruff format + eslint --fix
 make deploy / deploy-stop
+make deploy-onprem     # app + TEI x2 + vLLM on this GPU machine (docs/deployment.md)
+make eval-docs EVAL_USER=you@org   # golden set against the running stack (eval/README.md)
 ```
+
+Run `make eval-docs` before and after any change to ingestion, retrieval or prompts and compare the reports.
 
 ## Verification Before Committing
 
