@@ -2,9 +2,9 @@
 # Usage: make deploy-onprem
 #   = docker compose -f docker-compose.yml -f docker-compose.onprem.yml --profile app up -d --build
 #
-# Models are downloaded into the `models` volume on first start. For an air-gapped machine, fill the
-# volume beforehand (docs/deployment.md, "Offline models"). OCR is not included: point OCR_BASE_URL at
-# your PaddleOCR server (contract in docs/deployment.md).
+# TEI and vLLM download their models into the `models` volume on first start. For an air-gapped machine,
+# fill the volume beforehand (docs/deployment.md, "Offline models"). The OCR image (ocr/) has its
+# models baked in at build time and runs on the CPU.
 
 x-gpu: &gpu
   deploy:
@@ -77,12 +77,22 @@ services:
       timeout: 5s
       retries: 80  # loading weights takes minutes
 
+  ocr:
+    build:
+      context: ./ocr
+      dockerfile: Dockerfile
+    image: kira-ocr:latest
+    container_name: kira-ocr
+    restart: unless-stopped
+    profiles: ["app"]
+
   api:
     environment: &onprem-models
       TEI_BASE_URL: http://tei-embed:80
       TEI_RERANK_BASE_URL: http://tei-rerank:80
       LLM_BASE_URL: http://vllm:8000/v1
       LLM_MODEL: ${LLM_MODEL:-kira-llm}
+      OCR_BASE_URL: http://ocr:8889
     depends_on:
       tei-embed: { condition: service_healthy }
       tei-rerank: { condition: service_healthy }
@@ -92,6 +102,7 @@ services:
     environment: *onprem-models
     depends_on:
       tei-embed: { condition: service_healthy }
+      ocr: { condition: service_healthy }
 
 volumes:
   models:

@@ -4,7 +4,8 @@ SHELL := /bin/bash
         infra-logs deploy deploy-logs deploy-stop install install-backend install-frontend db-reset \
         db-migrate db-revision test test-backend test-integration test-frontend lint lint-backend \
         lint-frontend format format-backend format-frontend clean clean-backend clean-frontend \
-        build build-frontend up down setup deploy-onprem deploy-onprem-stop eval-docs
+        build build-frontend up down setup deploy-onprem deploy-onprem-stop eval-docs \
+        dev-ocr install-ocr test-ocr lint-ocr
 
 # Default target
 .DEFAULT_GOAL := help
@@ -48,6 +49,12 @@ dev-backend: ## Start backend only
 dev-worker: ## Start Celery document worker
 	@echo "$(BLUE)Starting Celery worker...$(NC)"
 	@cd $(BACKEND_DIR) && source .venv/bin/activate && celery -A kira.worker.celery_app worker --loglevel=info --concurrency=$${CELERY_WORKER_CONCURRENCY:-1}
+
+DOCKER_BRIDGE_IP = $(shell ip -4 -o addr show docker0 2>/dev/null | awk '{print $$4}' | cut -d/ -f1)
+
+dev-ocr: ## Start the OCR server on :8889, test page at / (first start downloads the models; needs `make install-ocr`)
+	@echo "$(BLUE)Starting OCR server on port 8889 (localhost + Docker bridge)...$(NC)"
+	@cd ocr && PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True .venv/bin/python -m ocr_server --port 8889 127.0.0.1 $(DOCKER_BRIDGE_IP)
 
 dev-frontend: ## Start frontend only
 	@echo "$(BLUE)Starting frontend on port $(FRONTEND_PORT)...$(NC)"
@@ -97,14 +104,14 @@ deploy-stop: ## Stop app containers (infrastructure keeps running)
 
 ONPREM := docker compose -f docker-compose.yml -f docker-compose.onprem.yml --profile app
 
-deploy-onprem: ## Run app + model servers (TEI x2, vLLM) on this GPU machine; needs VLLM_MODEL in .env
+deploy-onprem: ## Run app + model servers (TEI x2, vLLM, OCR) on this GPU machine; needs VLLM_MODEL in .env
 	@printf "$(BLUE)Starting KIRA with on-prem model servers...$(NC)\n"
 	@$(ONPREM) up -d --build
 	@$(ONPREM) ps
 
 deploy-onprem-stop: ## Stop app containers and model servers (infrastructure keeps running)
-	@$(ONPREM) stop frontend worker api vllm tei-rerank tei-embed
-	@$(ONPREM) rm -f frontend worker api vllm tei-rerank tei-embed
+	@$(ONPREM) stop frontend worker api ocr vllm tei-rerank tei-embed
+	@$(ONPREM) rm -f frontend worker api ocr vllm tei-rerank tei-embed
 
 ##@ Installation
 
@@ -114,6 +121,11 @@ install-backend: ## Install backend dependencies
 	@echo "$(BLUE)Installing backend dependencies...$(NC)"
 	@cd $(BACKEND_DIR) && uv sync --extra dev
 	@echo "$(GREEN)Backend dependencies installed$(NC)"
+
+install-ocr: ## Install the OCR server with its models (PaddlePaddle, PyTorch CPU)
+	@echo "$(BLUE)Installing OCR server dependencies...$(NC)"
+	@cd ocr && uv sync --extra models --extra dev
+	@echo "$(GREEN)OCR server dependencies installed$(NC)"
 
 install-frontend: ## Install frontend dependencies
 	@echo "$(BLUE)Installing frontend dependencies...$(NC)"
@@ -150,6 +162,9 @@ test-backend: ## Run backend unit tests (no Docker services needed)
 test-integration: ## Run backend integration tests (needs `make infra`)
 	@cd $(BACKEND_DIR) && source .venv/bin/activate && pytest -m integration
 
+test-ocr: ## Run OCR server tests (no models needed)
+	@cd ocr && uv run --extra dev pytest
+
 test-frontend: ## Run frontend tests
 	@echo "$(BLUE)Running frontend tests...$(NC)"
 	@cd $(FRONTEND_DIR) && npm test
@@ -164,6 +179,9 @@ lint: lint-backend lint-frontend ## Run all linters
 lint-backend: ## Lint backend code
 	@echo "$(BLUE)Linting backend...$(NC)"
 	@cd $(BACKEND_DIR) && source .venv/bin/activate && ruff check kira tests
+
+lint-ocr: ## Lint OCR server code
+	@cd ocr && uv run --extra dev ruff check . && uv run --extra dev ruff format --check .
 
 lint-frontend: ## Lint frontend code
 	@echo "$(BLUE)Linting frontend...$(NC)"

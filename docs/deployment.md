@@ -11,12 +11,13 @@ elsewhere.
 |---|---|---|
 | Command | `make deploy-onprem` | `make deploy` |
 | Compose files | `docker-compose.yml` + `docker-compose.onprem.yml` | `docker-compose.yml` |
-| TEI / LLM URLs | set by the override (`http://tei-embed:80`, `http://tei-rerank:80`, `http://vllm:8000/v1`) | `TEI_BASE_URL`, `TEI_RERANK_BASE_URL`, `LLM_BASE_URL` in `.env` |
+| TEI / LLM / OCR URLs | set by the override (`http://tei-embed:80`, `http://tei-rerank:80`, `http://vllm:8000/v1`, `http://ocr:8889`) | `TEI_BASE_URL`, `TEI_RERANK_BASE_URL`, `LLM_BASE_URL`, `DEPLOY_OCR_BASE_URL` in `.env` |
 | GPU | one NVIDIA GPU + NVIDIA Container Toolkit | none on the app machine |
 
-OCR is not part of either compose file: run your PaddleOCR server and set `OCR_BASE_URL` (contract below).
-Without it, scanned pages fail with "… N page(s) need OCR", and scans with a garbage text layer are indexed as
-that garbage.
+Scanned pages need the OCR server (`ocr/`, see "OCR server" below). `make deploy-onprem` builds and runs it;
+with `make deploy`, run it on the host (`make install-ocr && make dev-ocr`, reached through
+`host.docker.internal:8889`) or elsewhere and set `DEPLOY_OCR_BASE_URL`. Without it, scanned pages fail with
+"… N page(s) need OCR", and scans with a garbage text layer are indexed as that garbage.
 
 ## Machine
 
@@ -81,7 +82,25 @@ TEI reads the cache from `/data` and vLLM from `/root/.cache/huggingface`; both 
 volume name is `<project>_models`, where the project is the repository folder name unless
 `COMPOSE_PROJECT_NAME` is set.
 
-## OCR server contract
+## OCR server
+
+`ocr/` is a small FastAPI service. PaddleOCR (`PP-OCRv5_server_det`) finds the text lines and VietOCR
+(`vgg_transformer`, Apache-2.0) reads them. PaddleOCR's own recognition models (PP-OCRv5 latin, PP-OCRv6) lack
+most Vietnamese letters (ạ, ậ, ộ, ự, ế, ...), so they are not used. Lines wider than 12:1 are cut at a space
+between words first, because VietOCR squeezes wider inputs and then drops or invents words.
+
+- Runs on the CPU: about 12 s for a dense A4 page at 216 dpi (5 s detection, 7 s recognition), one page at a
+  time. Raise `OCR_TIMEOUT` if several workers send pages at once.
+- The Docker image downloads every model at build time (VietOCR weights are checked against a SHA-256), so the
+  container needs no internet access. For local runs, `make dev-ocr` downloads them on first start into
+  `~/.cache/kira-ocr` and `~/.paddlex`.
+- Only `lang=vi` is accepted (VietOCR also reads unaccented Latin text).
+- Test page: open `http://localhost:8889/` and drop an image or a PDF (pick the page). It shows the lines
+  read, their boxes on the page coloured by score, and the timings. PDFs are rendered at 216 dpi, as KIRA
+  renders them (`POST /render`). `make dev-ocr` listens on 127.0.0.1 and on the Docker bridge, so KIRA
+  containers reach it as `host.docker.internal:8889` without the port being open to the network.
+
+### Contract
 
 KIRA renders each scanned page to PNG and calls the server once per page:
 

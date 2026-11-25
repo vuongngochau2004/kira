@@ -22,9 +22,10 @@ Every model runs self-hosted; KIRA calls no external API. Positioning and target
 - Frontend: Next.js 16, React 19, TypeScript, Tailwind CSS (`frontend/`)
 - Storage: PostgreSQL 16, Qdrant, MinIO
 - Jobs: Celery + Redis
-- Models (self-hosted): TEI embeddings (bge-m3) and reranker (bge-reranker-v2-m3), PaddleOCR;
+- Models (self-hosted): TEI embeddings (bge-m3) and reranker (bge-reranker-v2-m3), the OCR server (`ocr/`);
   an OpenAI-compatible LLM server (vLLM / llama.cpp), called with thinking disabled
-- PDF parsing: PyMuPDF for text-layer pages, PaddleOCR for scanned/damaged pages (no Docling, no torch)
+- PDF parsing: PyMuPDF for text-layer pages, the OCR server for scanned/damaged pages (no Docling; torch and
+  Paddle live only in `ocr/`, never in the backend)
 
 ## Repository Layout
 
@@ -34,6 +35,7 @@ backend/                 Python service (pyproject.toml, uv.lock, alembic.ini, D
   tests/unit/<feature>/  unit tests, mirroring kira/<feature>/
   tests/integration/     tests that need Docker services (marker: integration)
 frontend/                Next.js app (src/app routes, src/features, src/components, src/lib)
+ocr/                     OCR server: PaddleOCR line detection + VietOCR recognition (FastAPI, own pyproject)
 docs/                    repositioning proposal, deployment guide, rebuild allowlist
 eval/                    golden set (golden.json) and how to run it (README.md)
 docker-compose.yml       infrastructure + app profile
@@ -52,7 +54,7 @@ kira/
   constants.py     enums (DocumentStatus, MessageRole, UserRole) and shared constants
   core/            technical helpers without business logic (logging, health, cors, errors, tracing)
   db/              session.py, models.py (all ORM, utc_now), migrate.py, migrations/ (Alembic)
-  providers/       embedding.py (TEI), rerank.py (TEI), llm.py (OpenAI-compatible), ocr.py (PaddleOCR), storage.py (MinIO),
+  providers/       embedding.py (TEI), rerank.py (TEI), llm.py (OpenAI-compatible), ocr.py (OCR server client), storage.py (MinIO),
                    vector_store.py (Qdrant: dense + sparse named vectors, hybrid RRF query)
   auth/            login/register/JWT cookie/rate limit
   documents/       upload.py, delete.py, cancel.py, pages.py (page info, page images, original file),
@@ -102,6 +104,7 @@ Also:
 | Change | Files |
 |---|---|
 | Parsing / chunking | `backend/kira/documents/ingestion/` |
+| OCR models, line splitting | `ocr/ocr_server/` (`engine.py`, `segments.py`), contract in `docs/deployment.md` |
 | Retrieval (hybrid, rerank, BM25 terms) | `backend/kira/search/`, `providers/vector_store.py`, `providers/rerank.py` |
 | Qdrant collection layout | `providers/vector_store.py`, then `python -m kira.documents.cli reindex --recreate` |
 | Supported upload types | `backend/kira/documents/ingestion/parse.py` (`SUPPORTED_TYPES`) |
@@ -178,11 +181,13 @@ make install-backend   # cd backend && uv sync --extra dev
 make dev-backend       # python -m kira.main (from backend/)
 make dev-worker        # celery -A kira.worker.celery_app worker
 make dev-frontend      # next dev on :3001
+make install-ocr / dev-ocr   # OCR server on :8889 (ocr/)
 make db-migrate        # alembic upgrade head
 make db-revision MSG="add column x"
 make test-backend      # pytest -m "not integration"
 make test-integration  # needs make infra
 make test-frontend     # vitest
+make test-ocr / lint-ocr     # OCR server (no models needed)
 make lint              # ruff + eslint
 make format            # ruff format + eslint --fix
 make deploy / deploy-stop
