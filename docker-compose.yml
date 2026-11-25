@@ -93,9 +93,9 @@ services:
       QDRANT_HOST: qdrant
       QDRANT_PORT: "6333"
       MINIO_ENDPOINT: minio:9000
-      OCR_BASE_URL: ${DEPLOY_OCR_BASE_URL:-http://host.docker.internal:8889}
+      OCR_BASE_URL: http://ocr:8889
     extra_hosts:
-      - "host.docker.internal:host-gateway"  # reach host-only services (OCR, TEI)
+      - "host.docker.internal:host-gateway"  # reach model servers running on this host (TEI, LLM)
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -125,6 +125,19 @@ services:
       - "host.docker.internal:host-gateway"
     depends_on:
       api: { condition: service_started }
+      ocr: { condition: service_healthy }
+
+  ocr:
+    build:
+      context: ./ocr
+      dockerfile: Dockerfile
+    image: kira-ocr:latest
+    container_name: kira-simple-ocr
+    restart: unless-stopped
+    profiles: ["app"]
+    ports:
+      # Test page (http://localhost:8889/) and a backend run on the host; not open to the network.
+      - "127.0.0.1:8889:8889"
 
   frontend:
     build:

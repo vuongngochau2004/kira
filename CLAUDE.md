@@ -38,8 +38,7 @@ frontend/                Next.js app (src/app routes, src/features, src/componen
 ocr/                     OCR server: PaddleOCR line detection + VietOCR recognition (FastAPI, own pyproject)
 docs/                    repositioning proposal, deployment guide, rebuild allowlist
 eval/                    golden set (golden.json) and how to run it (README.md)
-docker-compose.yml       infrastructure + app profile
-docker-compose.onprem.yml  model servers (TEI x2, vLLM) for `make deploy-onprem`
+docker-compose.yml       infrastructure + app profile (api, worker, frontend, ocr); model servers are external
 Makefile                 all common commands (run `make help`)
 ```
 
@@ -114,7 +113,7 @@ Also:
 | SSE event shape | `backend/kira/chat/sse.py` + `frontend/src/features/chat/streaming/` + `features/chat/api.ts` |
 | Answer prompt / thresholds | `backend/kira/chat/prompts.py`, `chat/answer.py`, `ANSWER_*` settings |
 | Golden set / eval metrics | `eval/golden.json`, `backend/kira/evaluation/` |
-| Deployment, production checks | `docker-compose*.yml`, `docs/deployment.md`, `kira/core/egress.py` |
+| Deployment, production checks | `docker-compose.yml`, `docs/deployment.md`, `kira/core/egress.py` |
 
 ## Runtime Behavior
 
@@ -190,8 +189,7 @@ make test-frontend     # vitest
 make test-ocr / lint-ocr     # OCR server (no models needed)
 make lint              # ruff + eslint
 make format            # ruff format + eslint --fix
-make deploy / deploy-stop
-make deploy-onprem     # app + TEI x2 + vLLM on this GPU machine (docs/deployment.md)
+make deploy / deploy-stop   # app + OCR in Docker; TEI and LLM via URLs in .env
 make eval-docs EVAL_USER=you@org   # golden set against the running stack (eval/README.md)
 ```
 

@@ -4,7 +4,7 @@ SHELL := /bin/bash
         infra-logs deploy deploy-logs deploy-stop install install-backend install-frontend db-reset \
         db-migrate db-revision test test-backend test-integration test-frontend lint lint-backend \
         lint-frontend format format-backend format-frontend clean clean-backend clean-frontend \
-        build build-frontend up down setup deploy-onprem deploy-onprem-stop eval-docs \
+        build build-frontend up down setup eval-docs \
         dev-ocr install-ocr test-ocr lint-ocr
 
 # Default target
@@ -50,11 +50,9 @@ dev-worker: ## Start Celery document worker
 	@echo "$(BLUE)Starting Celery worker...$(NC)"
 	@cd $(BACKEND_DIR) && source .venv/bin/activate && celery -A kira.worker.celery_app worker --loglevel=info --concurrency=$${CELERY_WORKER_CONCURRENCY:-1}
 
-DOCKER_BRIDGE_IP = $(shell ip -4 -o addr show docker0 2>/dev/null | awk '{print $$4}' | cut -d/ -f1)
-
-dev-ocr: ## Start the OCR server on :8889, test page at / (first start downloads the models; needs `make install-ocr`)
-	@echo "$(BLUE)Starting OCR server on port 8889 (localhost + Docker bridge)...$(NC)"
-	@cd ocr && PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True .venv/bin/python -m ocr_server --port 8889 127.0.0.1 $(DOCKER_BRIDGE_IP)
+dev-ocr: ## Start the OCR server on :8889 without Docker, test page at / (needs `make install-ocr`)
+	@echo "$(BLUE)Starting OCR server on port 8889...$(NC)"
+	@cd ocr && PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True .venv/bin/uvicorn ocr_server.main:create_app --factory --port 8889
 
 dev-frontend: ## Start frontend only
 	@echo "$(BLUE)Starting frontend on port $(FRONTEND_PORT)...$(NC)"
@@ -88,30 +86,19 @@ infra-logs: ## Show infrastructure logs
 
 ##@ Deployment (Docker, on-prem)
 
-deploy: ## Build and run the full stack in Docker (frontend on :3002)
+deploy: ## Build and run the full stack in Docker, OCR included (frontend on :3002)
 	@printf "$(BLUE)Starting KIRA full stack in Docker...$(NC)\n"
 	@docker compose --profile app up -d --build
 	@docker compose --profile app ps
 
 deploy-logs: ## Follow logs of the deployed app containers
-	@docker compose --profile app logs -f api worker frontend
+	@docker compose --profile app logs -f api worker ocr frontend
 
 deploy-stop: ## Stop app containers (infrastructure keeps running)
 	@printf "$(BLUE)Stopping KIRA app containers...$(NC)\n"
-	@docker compose --profile app stop frontend worker api
-	@docker compose --profile app rm -f frontend worker api
+	@docker compose --profile app stop frontend worker api ocr
+	@docker compose --profile app rm -f frontend worker api ocr
 	@printf "$(GREEN)App containers stopped$(NC)\n"
-
-ONPREM := docker compose -f docker-compose.yml -f docker-compose.onprem.yml --profile app
-
-deploy-onprem: ## Run app + model servers (TEI x2, vLLM, OCR) on this GPU machine; needs VLLM_MODEL in .env
-	@printf "$(BLUE)Starting KIRA with on-prem model servers...$(NC)\n"
-	@$(ONPREM) up -d --build
-	@$(ONPREM) ps
-
-deploy-onprem-stop: ## Stop app containers and model servers (infrastructure keeps running)
-	@$(ONPREM) stop frontend worker api ocr vllm tei-rerank tei-embed
-	@$(ONPREM) rm -f frontend worker api ocr vllm tei-rerank tei-embed
 
 ##@ Installation
 

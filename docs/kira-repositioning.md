@@ -461,8 +461,9 @@ kết quả):
 - Golden set v0 còn quá nhỏ (mục tiêu §6 là 100–150 câu trên 30–50 tài liệu), nên các số trên chỉ để so sánh
   giữa các lần thay đổi, chưa nói lên chất lượng thật.
 
-**Vận hành on-prem (giai đoạn 6)**: `docker-compose.onprem.yml` + `make deploy-onprem` chạy TEI embedding, TEI
-rerank và vLLM cạnh app trên một máy GPU (OCR vẫn là server riêng, có hợp đồng API trong `docs/deployment.md`).
+**Vận hành on-prem (giai đoạn 6)**: một file `docker-compose.yml`; `make deploy` chạy app, kho dữ liệu và OCR server
+(`ocr/`, PaddleOCR tìm dòng + VietOCR đọc chữ, chạy CPU). TEI embedding, TEI rerank và LLM là server riêng của đơn vị,
+gọi qua URL trong `.env` (bản `docker-compose.onprem.yml` chạy TEI + vLLM trên máy GPU đã bỏ, 2026-11-25).
 `APP_ENV=production` từ chối khởi động nếu Postgres, Qdrant, MinIO, Redis, TEI, LLM hoặc OCR trỏ ra host ngoài
 mạng nội bộ mà không có trong `EGRESS_ALLOWED_HOSTS` (`kira/core/egress.py`). Gateway TEI tự host hiện tại (tên miền công khai)
 cần được khai báo ở biến này khi chạy production. Compose đã được kiểm tra bằng `docker compose config`, chưa

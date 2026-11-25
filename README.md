@@ -17,7 +17,7 @@ organization's own servers; no document text leaves the deployment.
 | Backend | FastAPI, Python 3.12, SQLAlchemy asyncio, Alembic, Celery + Redis |
 | Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS |
 | Storage | PostgreSQL 16, Qdrant, MinIO |
-| Models (self-hosted) | TEI: `BAAI/bge-m3` embeddings, `BAAI/bge-reranker-v2-m3` reranker; OCR server (PaddleOCR detection + VietOCR); an OpenAI-compatible LLM (vLLM, llama.cpp) |
+| Models (self-hosted) | TEI: `BAAI/bge-m3` embeddings, `BAAI/bge-reranker-v2-m3` reranker; OCR server (PaddleOCR detection + VietOCR); an OpenAI-compatible LLM (vLLM, llama.cpp) running on your own servers |
 
 ## Quickstart
 
@@ -39,9 +39,9 @@ real administrative documents need the OCR server.
 
 ## Deployment and evaluation
 
-- [docs/deployment.md](docs/deployment.md): Docker deployment, with the model servers on the same GPU machine
-  (`make deploy-onprem`) or on existing servers (`make deploy`), production checks, offline models, the OCR
-  server contract.
+- [docs/deployment.md](docs/deployment.md): Docker deployment (`make deploy`: app, stores and the OCR server in
+  one compose file; TEI and the LLM on your own servers), production checks, offline machines, the OCR server
+  and its contract.
 - [eval/README.md](eval/README.md): the golden set and `make eval-docs`, which measures retrieval recall,
   citation precision, answer correctness, "not found" accuracy and latency.
 
