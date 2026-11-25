@@ -5,14 +5,47 @@ import * as MenuPrimitive from "@radix-ui/react-dropdown-menu"
 
 import { cn } from "@/lib/utils"
 
-const DropdownMenu = MenuPrimitive.Root
+/**
+ * Menu items that open a dialog (delete, cancel, preview) must use `onAction`, not `onSelect`.
+ *
+ * A modal menu locks `pointer-events` on <body>. A dialog opened while the menu is still closing shares that
+ * lock, and when the dialog closes <body> is left at `pointer-events: none`: nothing on the page can be
+ * clicked any more (radix-ui/primitives#1241). `onAction` runs once the menu has fully closed.
+ * Making the menu non-modal instead is no fix: inside a sheet (the mobile sidebar) it closes as it opens.
+ */
+const PendingAction = React.createContext<React.MutableRefObject<(() => void) | null> | null>(null)
+
+function DropdownMenu({ onOpenChange, ...props }: React.ComponentProps<typeof MenuPrimitive.Root>) {
+  const pending = React.useRef<(() => void) | null>(null)
+  return (
+    <PendingAction.Provider value={pending}>
+      <MenuPrimitive.Root
+        onOpenChange={(open) => {
+          if (open) pending.current = null
+          onOpenChange?.(open)
+        }}
+        {...props}
+      />
+    </PendingAction.Provider>
+  )
+}
 const DropdownMenuTrigger = MenuPrimitive.Trigger
 
-function DropdownMenuContent({ className, sideOffset = 6, ...props }: React.ComponentProps<typeof MenuPrimitive.Content>) {
+function DropdownMenuContent({ className, sideOffset = 6, onCloseAutoFocus, ...props }: React.ComponentProps<typeof MenuPrimitive.Content>) {
+  const pending = React.useContext(PendingAction)
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Content
         sideOffset={sideOffset}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event)
+          const action = pending?.current
+          if (!action) return
+          pending.current = null
+          // Focus must not return to the trigger: the action usually opens a dialog that takes focus itself.
+          event.preventDefault()
+          action()
+        }}
         className={cn(
           "z-50 min-w-44 overflow-hidden rounded-lg border bg-popover p-1 text-[13px] text-popover-foreground shadow-xl shadow-black/20",
           "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
@@ -24,9 +57,20 @@ function DropdownMenuContent({ className, sideOffset = 6, ...props }: React.Comp
   )
 }
 
-function DropdownMenuItem({ className, destructive = false, ...props }: React.ComponentProps<typeof MenuPrimitive.Item> & { destructive?: boolean }) {
+function DropdownMenuItem({
+  className,
+  destructive = false,
+  onAction,
+  onSelect,
+  ...props
+}: React.ComponentProps<typeof MenuPrimitive.Item> & { destructive?: boolean; /** Runs after the menu has closed */ onAction?: () => void }) {
+  const pending = React.useContext(PendingAction)
   return (
     <MenuPrimitive.Item
+      onSelect={(event) => {
+        onSelect?.(event)
+        if (onAction && pending) pending.current = onAction
+      }}
       className={cn(
         "flex cursor-default select-none items-center gap-2 rounded-md px-2.5 py-1.5 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent [&_svg]:size-3.5 [&_svg]:text-muted-foreground",
         destructive && "text-destructive [&_svg]:text-destructive",

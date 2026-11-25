@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Document } from '@/features/documents/api'
 import { DocumentTable } from '@/features/documents/components/DocumentTable'
@@ -39,21 +39,22 @@ describe('DocumentTable', () => {
     expect(screen.getByText('1m 00s')).toBeTruthy()
   })
 
-  it('offers only the actions the state allows', () => {
+  it('offers only the actions the state allows', async () => {
     const handlers = setup([doc('ready', 'completed', { page_count: 2 }), doc('busy', 'processing')])
 
     const ready = openMenu('ready.pdf')
     expect(within(ready).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Xem', 'Chi tiết trang', 'Xử lý lại', 'Xoá'])
     fireEvent.click(within(ready).getByRole('menuitem', { name: 'Xoá' }))
-    expect(handlers.onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'ready' }))
+    // Actions run once the menu has closed, so a dialog they open does not fight the menu for the page.
+    await waitFor(() => expect(handlers.onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'ready' })))
 
     const busy = openMenu('busy.pdf')
     expect(within(busy).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Dừng xử lý'])
   })
 
-  it('shows page details under the row', () => {
+  it('shows page details under the row', async () => {
     setup([doc('ready', 'completed', { page_count: 2 })])
     fireEvent.click(within(openMenu('ready.pdf')).getByRole('menuitem', { name: 'Chi tiết trang' }))
-    expect(screen.getByText('page detail')).toBeTruthy()
+    expect(await screen.findByText('page detail')).toBeTruthy()
   })
 })

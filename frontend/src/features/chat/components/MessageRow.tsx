@@ -44,7 +44,7 @@ export const MessageRow = memo(({ message, isLoading, answerPending = false, cop
           <IconButton
             label="Sửa câu hỏi"
             onClick={() => onEdit(message)}
-            className="opacity-0 focus-visible:opacity-100 group-hover/message:opacity-100"
+            className="opacity-0 focus-visible:opacity-100 group-hover/message:opacity-100 pointer-coarse:opacity-100"
           >
             <Pencil aria-hidden="true" />
           </IconButton>
@@ -76,7 +76,7 @@ export const MessageRow = memo(({ message, isLoading, answerPending = false, cop
         <IconButton
           label={copied ? 'Đã sao chép' : 'Sao chép câu trả lời'}
           onClick={() => onCopy(message)}
-          className="-ml-1.5 opacity-0 focus-visible:opacity-100 group-hover/message:opacity-100"
+          className="-ml-1.5 opacity-0 focus-visible:opacity-100 group-hover/message:opacity-100 pointer-coarse:opacity-100"
         >
           {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
         </IconButton>

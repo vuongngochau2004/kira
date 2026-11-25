@@ -33,25 +33,25 @@ export function DocumentActions({ doc, pagesOpen, ...handlers }: { doc: Document
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {doc.status === 'completed' && (
-          <DropdownMenuItem onSelect={() => handlers.onOpen(doc)}>
+          <DropdownMenuItem onAction={() => handlers.onOpen(doc)}>
             {opensAsDownload(doc.file_type) ? <Download aria-hidden="true" /> : <Eye aria-hidden="true" />}
             {opensAsDownload(doc.file_type) ? 'Tải xuống' : 'Xem'}
           </DropdownMenuItem>
         )}
         {!!doc.page_count && (
-          <DropdownMenuItem onSelect={() => handlers.onTogglePages(doc)}>
+          <DropdownMenuItem onAction={() => handlers.onTogglePages(doc)}>
             <Layers aria-hidden="true" />
             {pagesOpen ? 'Ẩn chi tiết trang' : 'Chi tiết trang'}
           </DropdownMenuItem>
         )}
         {canReprocess(doc) && (
-          <DropdownMenuItem onSelect={() => handlers.onReprocess(doc)}>
+          <DropdownMenuItem onAction={() => handlers.onReprocess(doc)}>
             <RotateCw aria-hidden="true" />
             Xử lý lại
           </DropdownMenuItem>
         )}
         {busy && (
-          <DropdownMenuItem onSelect={() => handlers.onCancel(doc)}>
+          <DropdownMenuItem onAction={() => handlers.onCancel(doc)}>
             <Square aria-hidden="true" />
             Dừng xử lý
           </DropdownMenuItem>
@@ -59,7 +59,7 @@ export function DocumentActions({ doc, pagesOpen, ...handlers }: { doc: Document
         {!busy && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem destructive onSelect={() => handlers.onDelete(doc)}>
+            <DropdownMenuItem destructive onAction={() => handlers.onDelete(doc)}>
               <Trash2 aria-hidden="true" />
               Xoá
             </DropdownMenuItem>

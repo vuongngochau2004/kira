@@ -50,12 +50,12 @@ export function RecentConversations({ onNavigate, onDeleted }: { onNavigate?: ()
               <DropdownMenu>
                 <DropdownMenuTrigger
                   aria-label={`Thao tác với ${conversation.title || UNTITLED}`}
-                  className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground opacity-0 outline-none hover:bg-background/60 hover:text-foreground focus-visible:opacity-100 group-hover/item:opacity-100 data-[state=open]:opacity-100"
+                  className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground opacity-0 outline-none hover:bg-background/60 hover:text-foreground focus-visible:opacity-100 group-hover/item:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100"
                 >
                   <MoreHorizontal className="size-3.5" aria-hidden="true" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
-                  <DropdownMenuItem destructive onSelect={() => setTarget(conversation)}>
+                  <DropdownMenuItem destructive onAction={() => setTarget(conversation)}>
                     <Trash2 aria-hidden="true" />
                     Xoá
                   </DropdownMenuItem>
