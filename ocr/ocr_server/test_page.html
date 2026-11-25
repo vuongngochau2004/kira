@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KIRA OCR</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #0a0a0a; --muted: #737373; --border: #e5e5e5; --card: #fafafa;
+    --hover: #f2f2f2; --good: #16a34a; --mid: #d97706; --bad: #dc2626; --focus: #0a0a0a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0a0a0a; --fg: #ededed; --muted: #8f8f8f; --border: #262626; --card: #111111;
+      --hover: #1a1a1a; --good: #22c55e; --mid: #f59e0b; --bad: #ef4444; --focus: #ededed;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+    padding: 10px 16px; border-bottom: 1px solid var(--border);
+  }
+  header h1 { font-size: 14px; font-weight: 600; margin: 0 8px 0 0; }
+  button, .file {
+    height: 30px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--fg); font: inherit; font-size: 13px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  button:hover, .file:hover { background: var(--hover); }
+  button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  button.primary:hover { opacity: .88; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible, .file:focus-within, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .name { color: var(--muted); font-size: 13px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  label.page { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  label.page input {
+    width: 64px; height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--fg); font: inherit; font-size: 13px;
+  }
+  .stats { margin-left: auto; display: flex; gap: 16px; font: 12px/1 ui-monospace, "JetBrains Mono", monospace; color: var(--muted); }
+  .stats b { color: var(--fg); font-weight: 500; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); }
+  .viewer { overflow: auto; background: var(--card); padding: 16px; position: relative; }
+  .stage { position: relative; margin: 0 auto; width: fit-content; box-shadow: 0 0 0 1px var(--border); }
+  .stage img { display: block; max-width: 100%; height: auto; }
+  .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .stage polygon { fill: transparent; stroke-width: 3; vector-effect: non-scaling-stroke; cursor: pointer; }
+  .stage polygon.active { fill: color-mix(in srgb, currentColor 22%, transparent); stroke-width: 3; }
+  .stage.hide-boxes svg { display: none; }
+  .empty { height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: 24px; }
+  .empty.drag { outline: 2px dashed var(--muted); outline-offset: -16px; border-radius: 12px; color: var(--fg); }
+  aside { border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
+  .tools { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+  .tools .spacer { flex: 1; }
+  .tools label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  ol { list-style: none; margin: 0; padding: 4px 0; overflow: auto; flex: 1; }
+  li { display: grid; grid-template-columns: 34px 1fr; gap: 8px; padding: 6px 12px; cursor: pointer; border-left: 2px solid transparent; }
+  li:hover, li.active { background: var(--hover); }
+  li.active { border-left-color: var(--fg); }
+  li .score { font: 12px/20px ui-monospace, "JetBrains Mono", monospace; }
+  li .text { word-break: break-word; }
+  .good { color: var(--good); } .mid { color: var(--mid); } .bad { color: var(--bad); }
+  .legend { display: flex; gap: 10px; }
+  .legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; background: currentColor; vertical-align: 0; }
+  .error { margin: 12px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); color: var(--bad); border-radius: 6px; font-size: 13px; }
+  .spinner { width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (max-width: 800px) {
+    main { grid-template-columns: 1fr; grid-template-rows: minmax(300px, 55vh) 1fr; }
+    aside { border-left: 0; border-top: 1px solid var(--border); }
+    .stats { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>KIRA OCR</h1>
+  <label class="file">Chọn tệp<input id="file" type="file" accept="application/pdf,image/png,image/jpeg,image/tiff,image/bmp,image/webp"></label>
+  <span class="name" id="name">Ảnh hoặc PDF, hoặc kéo thả vào trang</span>
+  <label class="page" id="page-box" hidden>Trang <input id="page" type="number" min="1" value="1"> <span id="page-count"></span></label>
+  <button class="primary" id="run" disabled>Đọc</button>
+  <div class="stats" id="stats"></div>
+</header>
+<main>
+  <section class="viewer" id="viewer">
+    <div class="empty" id="empty">Chọn một ảnh trang hoặc một PDF, rồi bấm <b>&nbsp;Đọc&nbsp;</b>.<br>PDF được render ở 216 dpi, giống ảnh KIRA gửi đi OCR.</div>
+    <div class="stage" id="stage" hidden><img id="image" alt="Trang đã OCR"><svg id="boxes" preserveAspectRatio="none"></svg></div>
+  </section>
+  <aside>
+    <div class="tools">
+      <span id="count">Chưa có kết quả</span>
+      <span class="spacer"></span>
+      <span class="legend"><span class="good">≥ 0.9</span><span class="mid">≥ 0.8</span><span class="bad">&lt; 0.8</span></span>
+      <label><input type="checkbox" id="show-boxes" checked> Khung</label>
+      <button id="copy" disabled>Sao chép</button>
+    </div>
+    <div id="error" class="error" hidden></div>
+    <ol id="lines"></ol>
+  </aside>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+let file = null, pageCount = null, lines = [], imageUrl = null;
+
+const tone = (score) => (score >= 0.9 ? "good" : score >= 0.8 ? "mid" : "bad");
+const isPdf = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+
+function choose(f) {
+  if (!f) return;
+  file = f; pageCount = null;
+  $("name").textContent = f.name;
+  $("page-box").hidden = !isPdf(f);
+  $("page").value = 1; $("page-count").textContent = "";
+  $("run").disabled = false;
+  run();
+}
+
+async function post(path, form) {
+  const response = await fetch(path, { method: "POST", body: form });
+  if (!response.ok) {
+    let detail = response.statusText;
+    try { detail = (await response.json()).detail ?? detail; } catch {}
+    throw new Error(`${path}: ${response.status} ${detail}`);
+  }
+  return response;
+}
+
+function showError(message) {
+  $("error").textContent = message;
+  $("error").hidden = !message;
+}
+
+async function run() {
+  if (!file) return;
+  const button = $("run");
+  button.disabled = true;
+  button.innerHTML = '<span class="spinner"></span> Đang đọc';
+  showError("");
+  const stats = [];
+  try {
+    let image = file;
+    if (isPdf(file)) {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("page", $("page").value || "1");
+      const started = performance.now();
+      const response = await post("render", form);
+      stats.push(["render", performance.now() - started]);
+      pageCount = Number(response.headers.get("X-Page-Count"));
+      $("page").max = pageCount;
+      $("page-count").textContent = `/ ${pageCount}`;
+      image = await response.blob();
+    }
+    const form = new FormData();
+    form.append("file", image, "page.png");
+    form.append("lang", "vi");
+    const started = performance.now();
+    const result = await (await post("ocr", form)).json();
+    stats.push(["ocr", performance.now() - started]);
+    lines = result.lines;
+    await show(image);
+    const mean = lines.length ? lines.reduce((sum, l) => sum + l.score, 0) / lines.length : 0;
+    $("stats").innerHTML =
+      stats.map(([k, ms]) => `<span>${k} <b>${(ms / 1000).toFixed(1)} s</b></span>`).join("") +
+      `<span>score TB <b>${mean.toFixed(2)}</b></span>`;
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Đọc";
+  }
+}
+
+function show(image) {
+  return new Promise((resolve) => {
+    if (imageUrl) URL.revokeObjectURL(imageUrl);
+    imageUrl = URL.createObjectURL(image);
+    const img = $("image");
+    img.onload = () => { draw(img.naturalWidth, img.naturalHeight); resolve(); };
+    img.src = imageUrl;
+    $("empty").hidden = true;
+    $("stage").hidden = false;
+  });
+}
+
+function draw(width, height) {
+  const svg = $("boxes"), list = $("lines");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.replaceChildren();
+  list.replaceChildren();
+  lines.forEach((line, index) => {
+    const polygon = document.createElementNS(SVG, "polygon");
+    polygon.setAttribute("points", line.box.map(([x, y]) => `${x},${y}`).join(" "));
+    polygon.setAttribute("class", tone(line.score));
+    polygon.setAttribute("stroke", "currentColor");
+    polygon.dataset.index = index;
+    const title = document.createElementNS(SVG, "title");
+    title.textContent = `${line.score.toFixed(2)}  ${line.text}`;
+    polygon.append(title);
+    svg.append(polygon);
+
+    const item = document.createElement("li");
+    item.dataset.index = index;
+    item.innerHTML = `<span class="score ${tone(line.score)}">${line.score.toFixed(2)}</span><span class="text"></span>`;
+    item.querySelector(".text").textContent = line.text;
+    list.append(item);
+  });
+  $("count").textContent = `${lines.length} dòng`;
+  $("copy").disabled = lines.length === 0;
+}
+
+function highlight(index, scroll) {
+  document.querySelectorAll(".active").forEach((el) => el.classList.remove("active"));
+  if (index == null) return;
+  const polygon = $("boxes").children[index], item = $("lines").children[index];
+  polygon?.classList.add("active");
+  item?.classList.add("active");
+  if (scroll === "list") item?.scrollIntoView({ block: "nearest" });
+  if (scroll === "image") polygon?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+}
+
+for (const [container, scroll] of [[$("boxes"), "list"], [$("lines"), null]]) {
+  container.addEventListener("mouseover", (e) => {
+    const target = e.target.closest("[data-index]");
+    if (target) highlight(Number(target.dataset.index), scroll);
+  });
+  container.addEventListener("mouseleave", () => highlight(null));
+}
+$("lines").addEventListener("click", (e) => {
+  const target = e.target.closest("[data-index]");
+  if (target) highlight(Number(target.dataset.index), "image");
+});
+
+$("file").addEventListener("change", (e) => choose(e.target.files[0]));
+$("run").addEventListener("click", run);
+$("page").addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+$("show-boxes").addEventListener("change", (e) => $("stage").classList.toggle("hide-boxes", !e.target.checked));
+$("copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(lines.map((l) => l.text).join("\n"));
+  $("copy").textContent = "Đã chép";
+  setTimeout(() => ($("copy").textContent = "Sao chép"), 1200);
+});
+
+const viewer = $("viewer");
+viewer.addEventListener("dragover", (e) => { e.preventDefault(); $("empty").classList.add("drag"); });
+viewer.addEventListener("dragleave", () => $("empty").classList.remove("drag"));
+viewer.addEventListener("drop", (e) => {
+  e.preventDefault();
+  $("empty").classList.remove("drag");
+  choose(e.dataTransfer.files[0]);
+});
+</script>
+</body>
+</html>

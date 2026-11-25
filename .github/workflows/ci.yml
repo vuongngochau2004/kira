@@ -68,6 +68,37 @@ jobs:
         run: |
           pytest -m "not integration"
 
+  ocr-qa:
+    name: OCR Server QA & Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ocr
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: ocr/pyproject.toml
+
+      - name: Install dependencies (API only, no models)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run Ruff
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Run Pytest Suite
+        run: pytest
+
   frontend-qa:
     name: Frontend QA & Tests
     runs-on: ubuntu-latest

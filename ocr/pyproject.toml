@@ -1,0 +1,59 @@
+[project]
+name = "kira-ocr"
+version = "0.1.0"
+description = "OCR server for KIRA: PaddleOCR line detection + VietOCR Vietnamese recognition"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9",
+    "numpy>=1.26",
+    "pillow>=10",
+    "pyyaml>=6",
+    "pymupdf>=1.26,<2",  # same major as the backend, which renders the pages KIRA sends
+]
+
+[project.optional-dependencies]
+# The models; the API and its tests run without them.
+models = [
+    "paddleocr==3.7.0",
+    "paddlepaddle==3.3.1",
+    "vietocr==0.3.13",
+    "torch==2.15.0",
+    "torchvision",
+    "setuptools<81",  # vietocr imports gdown, which still needs pkg_resources
+]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+    "ruff>=0.6",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["ocr_server"]
+
+[tool.setuptools.package-data]
+ocr_server = ["*.yml", "*.html"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RET", "C4"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

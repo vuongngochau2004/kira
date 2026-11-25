@@ -1,39 +1,28 @@
 # Deploying KIRA on-prem
 
 KIRA runs entirely inside the deployment: the app (API, Celery worker, frontend), its stores (PostgreSQL,
-Qdrant, MinIO, Redis) and the model servers (TEI for embeddings and reranking, an OpenAI-compatible LLM server,
-PaddleOCR). It calls no external API, and `APP_ENV=production` refuses to start when a service URL points
-elsewhere.
+Qdrant, MinIO, Redis), the OCR server and the model servers it calls (TEI for embeddings and reranking, an
+OpenAI-compatible LLM server). It calls no external API, and `APP_ENV=production` refuses to start when a
+service URL points elsewhere.
 
-## Two ways to run the models
+## What runs where
 
-| | Models on this machine | Models on existing servers |
+One compose file, `docker-compose.yml`:
+
+| Part | Runs | Configured by |
 |---|---|---|
-| Command | `make deploy-onprem` | `make deploy` |
-| Compose files | `docker-compose.yml` + `docker-compose.onprem.yml` | `docker-compose.yml` |
-| TEI / LLM URLs | set by the override (`http://tei-embed:80`, `http://tei-rerank:80`, `http://vllm:8000/v1`) | `TEI_BASE_URL`, `TEI_RERANK_BASE_URL`, `LLM_BASE_URL` in `.env` |
-| GPU | one NVIDIA GPU + NVIDIA Container Toolkit | none on the app machine |
+| PostgreSQL, Qdrant, MinIO, Redis | `make infra` (also started by `make deploy`) | `.env` |
+| API, worker, frontend, OCR server | `make deploy` (profile `app`) | `.env`; inside containers the hosts are the compose services, OCR is `http://ocr:8889` |
+| TEI embeddings + reranker, LLM | your own servers, not in compose | `TEI_BASE_URL`, `TEI_RERANK_BASE_URL`, `LLM_BASE_URL` in `.env` |
 
-OCR is not part of either compose file: run your PaddleOCR server and set `OCR_BASE_URL` (contract below).
-Without it, scanned pages fail with "… N page(s) need OCR", and scans with a garbage text layer are indexed as
-that garbage.
+The model servers run wherever there is a GPU: a TEI gateway, `text-embeddings-inference` and vLLM or
+llama.cpp on another machine, or on this one (containers reach the host as `host.docker.internal`). They only
+need to be reachable from the API and the worker.
 
 ## Machine
 
-- Docker with Compose v2; for `deploy-onprem` the NVIDIA driver and Container Toolkit.
-- GPU memory: bge-m3 and bge-reranker-v2-m3 need about 2–3 GiB each; the LLM gets
-  `VLLM_GPU_MEMORY_UTILIZATION` (default 0.6) of the GPU. Pick the LLM size so its weights and KV cache fit
-  in that share, and lower `VLLM_MAX_MODEL_LEN` if vLLM reports too little KV cache memory.
-- TEI images are built per GPU architecture. Set `TEI_IMAGE` to match the card:
-
-  | GPU | `TEI_IMAGE` |
-  |---|---|
-  | A100, A30 (Ampere 8.0) | `ghcr.io/huggingface/text-embeddings-inference:1.9` |
-  | A10, A40, RTX 30xx (Ampere 8.6) | `ghcr.io/huggingface/text-embeddings-inference:86-1.9` |
-  | L4, L40, RTX 40xx (Ada 8.9) | `ghcr.io/huggingface/text-embeddings-inference:89-1.9` |
-  | H100 (Hopper) | `ghcr.io/huggingface/text-embeddings-inference:hopper-1.9` |
-  | T4, RTX 20xx (Turing, experimental) | `ghcr.io/huggingface/text-embeddings-inference:turing-1.9` |
-  | no GPU | `ghcr.io/huggingface/text-embeddings-inference:cpu-1.9` (reranking becomes the bottleneck) |
+- Docker with Compose v2. No GPU is needed on the app machine: the OCR server runs on the CPU.
+- Memory: the OCR container uses about 1 GB at rest and more while it reads a page; the image is about 2 GB.
 
 ## Steps
 
@@ -41,10 +30,9 @@ that garbage.
    - `APP_ENV=production`, a random `JWT_SECRET_KEY` (`openssl rand -hex 32`), new `POSTGRES_PASSWORD` and
      `MINIO_SECRET_KEY`;
    - `CORS_ORIGINS` with the URL users open;
-   - `VLLM_MODEL` (and `HF_TOKEN` for a gated model) for `deploy-onprem`, or the three model URLs for `deploy`;
-   - `OCR_BASE_URL`.
-2. `make deploy-onprem` (or `make deploy`). The first start downloads the models into the `models` volume;
-   `docker compose -f docker-compose.yml -f docker-compose.onprem.yml logs -f vllm` shows progress.
+   - the model server URLs `TEI_BASE_URL`, `TEI_RERANK_BASE_URL` (if the reranker is elsewhere), `LLM_BASE_URL`
+     and `LLM_MODEL`.
+2. `make deploy`. The first build downloads the OCR models into the `kira-ocr` image.
 3. Check the dependency table the API logs at startup (`docker logs kira-simple-api | grep -A15 "health
    report"`): every row should be UP. A DOWN service does not stop the API; requests that need it fail.
 4. Register the first user in the UI, upload a few documents and ask a question.
@@ -61,27 +49,30 @@ At startup with `APP_ENV=production` the API, the worker and the CLIs refuse to 
   services), `*.internal`, `*.local`, `*.lan`, and the hosts in `EGRESS_ALLOWED_HOSTS` (for self-hosted
   servers under a public domain; `.example.vn` allows its subdomains).
 
-## Offline models
+## Offline machines
 
-On a machine without internet access, fill the `models` volume before the first start and set
-`HF_HUB_OFFLINE=1`:
+Build the images on a connected machine (`docker compose --profile app build`), then move them with
+`docker save` / `docker load`. The `kira-ocr` image already holds its models and fetches nothing at run time.
 
-```bash
-# on a connected machine
-pip install -U "huggingface_hub[cli]"
-huggingface-cli download BAAI/bge-m3 --cache-dir ./models/hub
-huggingface-cli download BAAI/bge-reranker-v2-m3 --cache-dir ./models/hub
-huggingface-cli download <VLLM_MODEL> --cache-dir ./models/hub
-# copy ./models to the target and load it into the volume
-docker volume create kira_models
-docker run --rm -v kira_models:/data -v "$PWD/models":/src alpine cp -a /src/. /data/
-```
+## OCR server
 
-TEI reads the cache from `/data` and vLLM from `/root/.cache/huggingface`; both mount the same volume. The
-volume name is `<project>_models`, where the project is the repository folder name unless
-`COMPOSE_PROJECT_NAME` is set.
+`ocr/` is a small FastAPI service. PaddleOCR (`PP-OCRv5_server_det`) finds the text lines and VietOCR
+(`vgg_transformer`, Apache-2.0) reads them. PaddleOCR's own recognition models (PP-OCRv5 latin, PP-OCRv6) lack
+most Vietnamese letters (ạ, ậ, ộ, ự, ế, ...), so they are not used. Lines wider than 12:1 are cut at a space
+between words first, because VietOCR squeezes wider inputs and then drops or invents words.
 
-## OCR server contract
+- Runs on the CPU: about 12 s for a dense A4 page at 216 dpi (5 s detection, 7 s recognition), one page at a
+  time. Raise `OCR_TIMEOUT` if several workers send pages at once.
+- The Docker image downloads every model at build time (VietOCR weights are checked against a SHA-256), so the
+  container needs no internet access. Without Docker, `make install-ocr && make dev-ocr` runs it on the host
+  (models downloaded on first start into `~/.cache/kira-ocr` and `~/.paddlex`).
+- Only `lang=vi` is accepted (VietOCR also reads unaccented Latin text).
+- Test page: open `http://localhost:8889/` and drop an image or a PDF (pick the page). It shows the lines
+  read, their boxes on the page coloured by score, and the timings. PDFs are rendered at 216 dpi, as KIRA
+  renders them (`POST /render`). The `ocr` container publishes port 8889 on 127.0.0.1 only, so the test page
+  and a backend run on the host (`OCR_BASE_URL=http://127.0.0.1:8889`) use it; the network does not see it.
+
+### Contract
 
 KIRA renders each scanned page to PNG and calls the server once per page:
 
@@ -103,6 +94,6 @@ Timeouts, 429 and 5xx are retried `OCR_MAX_RETRIES` times.
   change).
 - **Backups**: PostgreSQL (`pg_dump`) and the MinIO bucket hold everything. Qdrant can be rebuilt from them with
   `reindex --recreate`, since every document's parsed model is stored in MinIO.
-- **Updates**: `git pull && make deploy-onprem`; migrations run when the API starts.
-- **Logs**: `make deploy-logs`. Each chat turn logs its stages and model calls with their latency
+- **Updates**: `git pull && make deploy`; migrations run when the API starts.
+- **Logs**: `make deploy-logs` (API, worker, OCR, frontend). Each chat turn logs its stages and model calls with their latency
   (`chat_stage`, `chat_model_call`); no document text leaves the deployment.
