@@ -1,5 +1,6 @@
-# KIRA OCR server (CPU): PaddleOCR line detection + VietOCR recognition. Models are baked into the
-# image at build time, so the container needs no internet access at run time.
+# KIRA OCR server: PaddleOCR line detection + VietOCR recognition on an NVIDIA GPU (CUDA 13 wheels,
+# driver >= 580; the container needs the GPU, see docker-compose.yml). Models are baked into the image
+# at build time, so the container needs no internet access at run time.
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -9,7 +10,8 @@ ENV PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
     OCR_MODEL_DIR=/models/vietocr \
     PADDLE_PDX_CACHE_HOME=/models/paddlex \
-    PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True
+    PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True \
+    OCR_DEVICE=gpu
 
 WORKDIR /app
 
@@ -20,13 +22,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /uvx /bin/
 
 # Dependencies first for layer caching. uv.lock is gitignored, so fall back to resolving
-# (the model packages are pinned in pyproject.toml).
+# (the model packages are pinned in pyproject.toml). uv's download cache lives in a build cache
+# mount, not in the image: the CUDA wheels would otherwise be stored twice (about 10 GB).
 COPY pyproject.toml uv.lock* ./
-RUN if [ -f uv.lock ]; then uv sync --frozen --no-install-project --extra models; \
+RUN --mount=type=cache,target=/root/.cache/uv \
+    if [ -f uv.lock ]; then uv sync --frozen --no-install-project --extra models; \
     else uv sync --no-install-project --extra models; fi
 
+# Download the models (not loaded: the build has no GPU driver).
 COPY ocr_server/ ocr_server/
-RUN uv sync --inexact --extra models && python -m ocr_server.engine
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --inexact --extra models && python -m ocr_server.engine
 
 EXPOSE 8889
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \

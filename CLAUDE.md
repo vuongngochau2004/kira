@@ -35,7 +35,7 @@ backend/                 Python service (pyproject.toml, uv.lock, alembic.ini, D
   tests/unit/<feature>/  unit tests, mirroring kira/<feature>/
   tests/integration/     tests that need Docker services (marker: integration)
 frontend/                Next.js app (src/app routes, src/features, src/components, src/lib)
-ocr/                     OCR server: PaddleOCR line detection + VietOCR recognition (FastAPI, own pyproject)
+ocr/                     OCR server: PaddleOCR line detection + VietOCR recognition on the GPU (FastAPI, own pyproject)
 docs/                    repositioning proposal, deployment guide, rebuild allowlist
 eval/                    golden set (golden.json) and how to run it (README.md)
 docker-compose.yml       infrastructure + app profile (api, worker, frontend, ocr); model servers are external

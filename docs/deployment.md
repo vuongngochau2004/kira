@@ -21,8 +21,11 @@ need to be reachable from the API and the worker.
 
 ## Machine
 
-- Docker with Compose v2. No GPU is needed on the app machine: the OCR server runs on the CPU.
-- Memory: the OCR container uses about 1 GB at rest and more while it reads a page; the image is about 2 GB.
+- Docker with Compose v2.
+- An NVIDIA GPU for the OCR server, with a driver for CUDA 13 (>= 580) and the NVIDIA Container Toolkit.
+  `make deploy` fails on a machine without one: compose reserves the GPU for the `ocr` container.
+- The OCR server uses about 2 GB of GPU memory and about 1.5 GB of RAM; its image is large (PaddlePaddle and
+  PyTorch with their CUDA libraries).
 
 ## Steps
 
@@ -61,8 +64,15 @@ Build the images on a connected machine (`docker compose --profile app build`), 
 most Vietnamese letters (ạ, ậ, ộ, ự, ế, ...), so they are not used. Lines wider than 12:1 are cut at a space
 between words first, because VietOCR squeezes wider inputs and then drops or invents words.
 
-- Runs on the CPU: about 12 s for a dense A4 page at 216 dpi (5 s detection, 7 s recognition), one page at a
-  time. Raise `OCR_TIMEOUT` if several workers send pages at once.
+- Runs on the GPU (`OCR_DEVICE=gpu`, the default): about 1.5 s for a dense A4 page at 216 dpi on an
+  RTX 5060 Ti (0.05 s detection, the rest recognition); a 22-page scan in 35 s. One page at a time.
+- `OCR_DEVICE=cpu` gives the same text on every line of the test documents, in about 11 s per page (4 s
+  detection, 7 s recognition). Use it for `make dev-ocr` on a machine without a GPU, and raise `OCR_TIMEOUT`
+  if several workers send pages at once.
+- PaddlePaddle 3.4.0 and PyTorch 2.14.1 (both CUDA 13.0 builds) pin different cuDNN versions;
+  `ocr/pyproject.toml` overrides both to cuDNN 9.24. Re-check GPU against CPU output when upgrading either.
+- `GET /health` reports the device: `{"status": "ok", "device": "gpu"}`. With `OCR_DEVICE=gpu` and no
+  visible GPU the server refuses to start instead of falling back to the CPU.
 - The Docker image downloads every model at build time (VietOCR weights are checked against a SHA-256), so the
   container needs no internet access. Without Docker, `make install-ocr && make dev-ocr` runs it on the host
   (models downloaded on first start into `~/.cache/kira-ocr` and `~/.paddlex`).

@@ -462,7 +462,7 @@ kết quả):
   giữa các lần thay đổi, chưa nói lên chất lượng thật.
 
 **Vận hành on-prem (giai đoạn 6)**: một file `docker-compose.yml`; `make deploy` chạy app, kho dữ liệu và OCR server
-(`ocr/`, PaddleOCR tìm dòng + VietOCR đọc chữ, chạy CPU). TEI embedding, TEI rerank và LLM là server riêng của đơn vị,
+(`ocr/`, PaddleOCR tìm dòng + VietOCR đọc chữ, chạy GPU: khoảng 1,5 s/trang, so với khoảng 11 s trên CPU). TEI embedding, TEI rerank và LLM là server riêng của đơn vị,
 gọi qua URL trong `.env` (bản `docker-compose.onprem.yml` chạy TEI + vLLM trên máy GPU đã bỏ, 2026-11-25).
 `APP_ENV=production` từ chối khởi động nếu Postgres, Qdrant, MinIO, Redis, TEI, LLM hoặc OCR trỏ ra host ngoài
 mạng nội bộ mà không có trong `EGRESS_ALLOWED_HOSTS` (`kira/core/egress.py`). Gateway TEI tự host hiện tại (tên miền công khai)

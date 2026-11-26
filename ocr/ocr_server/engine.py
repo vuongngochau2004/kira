@@ -3,6 +3,9 @@
 PaddleOCR's own recognition models (PP-OCRv5 latin, PP-OCRv6) lack most Vietnamese letters
 (ạ, ậ, ộ, ự, ế, ...), so only its language-independent line detector is used.
 
+Both run on the GPU by default (OCR_DEVICE=gpu): about 1.5 s per dense A4 page on an RTX 5060 Ti,
+against about 11 s on the CPU (OCR_DEVICE=cpu), with the same text.
+
 Run ``python -m ocr_server.engine`` to download every model ahead of time (the Docker build does).
 """
 
@@ -28,6 +31,7 @@ WEIGHTS_URL = "https://vocr.vn/data/vietocr/vgg_transformer.pth"
 WEIGHTS_SHA256 = "380512193a8b6cbf6fad80deacdc9b6939d10d473d199892fc6408d13775ea59"
 MIN_PIECE_SCORE = 0.6
 MODEL_DIR = Path(os.environ.get("OCR_MODEL_DIR", Path.home() / ".cache" / "kira-ocr"))
+DEVICES = ("gpu", "cpu")
 
 
 @dataclass(frozen=True)
@@ -61,6 +65,24 @@ def recognition_weights(model_dir: Path = MODEL_DIR) -> Path:
     return path
 
 
+def configured_device() -> str:
+    """OCR_DEVICE, ``gpu`` (default) or ``cpu``."""
+    device = os.environ.get("OCR_DEVICE", "gpu").strip().lower()
+    if device not in DEVICES:
+        raise RuntimeError(f"OCR_DEVICE must be one of {', '.join(DEVICES)}, not {device!r}")
+    return device
+
+
+def _require_gpu() -> None:
+    import paddle
+    import torch
+
+    if not (paddle.device.is_compiled_with_cuda() and paddle.device.cuda.device_count() > 0):
+        raise RuntimeError("OCR_DEVICE=gpu but PaddlePaddle sees no CUDA GPU (set OCR_DEVICE=cpu)")
+    if not torch.cuda.is_available():
+        raise RuntimeError("OCR_DEVICE=gpu but PyTorch sees no CUDA GPU (set OCR_DEVICE=cpu)")
+
+
 def _reading_order(box: np.ndarray) -> tuple[float, float]:
     return float(box[:, 1].min()), float(box[:, 0].min())
 
@@ -92,19 +114,27 @@ class Engine:
     """Detect and read the text lines of one page image. One page at a time (the models are not
     thread-safe), so concurrent requests wait for each other."""
 
-    def __init__(self, model_dir: Path = MODEL_DIR):
+    def __init__(self, model_dir: Path = MODEL_DIR, device: str | None = None):
         from paddleocr import TextDetection
         from vietocr.tool.config import Cfg
         from vietocr.tool.predictor import Predictor
 
-        # oneDNN fails on PaddlePaddle 3.3 CPU inference ("ConvertPirAttribute2RuntimeAttribute").
-        self._detector = TextDetection(
-            model_name=DETECTION_MODEL, device="cpu", enable_mkldnn=False
-        )
+        self.device = device or configured_device()
+        if self.device == "gpu":
+            _require_gpu()
+            self._detector = TextDetection(model_name=DETECTION_MODEL, device="gpu:0")
+        else:
+            # oneDNN fails on PaddlePaddle 3.3-3.4 CPU inference
+            # ("ConvertPirAttribute2RuntimeAttribute").
+            self._detector = TextDetection(
+                model_name=DETECTION_MODEL, device="cpu", enable_mkldnn=False
+            )
         config = Cfg(yaml.safe_load(RECOGNITION_CONFIG.read_text(encoding="utf-8")))
         config["weights"] = str(recognition_weights(model_dir))
+        config["device"] = "cuda" if self.device == "gpu" else "cpu"
         self._recognizer = Predictor(config)
         self._lock = threading.Lock()
+        logger.info("OCR engine on %s", self.device)
 
     def recognize(self, image: np.ndarray) -> list[Line]:
         """Lines of an RGB page image, top to bottom."""
@@ -124,7 +154,17 @@ class Engine:
         return join_pieces(boxes, owners, texts, scores)
 
 
+def download_models(model_dir: Path = MODEL_DIR) -> None:
+    """Fetch both models into their caches without loading them. Importing the CUDA build of
+    PaddlePaddle needs the GPU driver (libcuda.so.1), which a docker build does not have; PaddleX's
+    downloader does not import it."""
+    from paddlex.inference.utils.official_models import official_models
+
+    recognition_weights(model_dir)
+    official_models[DETECTION_MODEL]
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    Engine()
+    download_models()
     print(f"Models ready ({DETECTION_MODEL}, VietOCR vgg_transformer in {MODEL_DIR})")

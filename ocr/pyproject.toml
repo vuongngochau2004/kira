@@ -14,12 +14,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The models; the API and its tests run without them.
+# The models, CUDA 13 builds (they also run on the CPU with OCR_DEVICE=cpu). The API and its
+# tests run without them.
 models = [
     "paddleocr==3.7.0",
-    "paddlepaddle==3.3.1",
+    "paddlepaddle-gpu==3.4.0",
     "vietocr==0.3.13",
-    "torch==2.15.0",
+    "torch==2.14.1",  # CUDA 13.0 build, like PaddlePaddle's; supports Blackwell (sm_120)
     "torchvision",
     "setuptools<81",  # vietocr imports gdown, which still needs pkg_resources
 ]
@@ -29,13 +30,31 @@ dev = [
     "ruff>=0.6",
 ]
 
+[tool.uv]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+# torch 2.14.1 (cu130) pins cuDNN 9.24 and cuda-toolkit 13.0.3; PaddlePaddle 3.4.0 pins cuDNN 9.20
+# and cuda-toolkit 13.0.2. torch refuses an older cuDNN than it was built with, Paddle accepts a
+# newer one, so both get cuDNN 9.24 and Paddle's cuda-toolkit (GPU output = CPU output on every
+# line of the test documents; docs/deployment.md, "OCR server").
+override-dependencies = [
+    "nvidia-cudnn-cu13==9.24.0.43",
+    # an override replaces the whole requirement: list the union of the extras both ask for
+    "cuda-toolkit[cccl,cublas,cudart,cufft,cufile,cupti,curand,cusolver,cusparse,nvjitlink,nvrtc,nvtx]==13.0.2",
+]
+
 [tool.uv.sources]
-torch = { index = "pytorch-cpu" }
-torchvision = { index = "pytorch-cpu" }
+paddlepaddle-gpu = { index = "paddle-cu130" }
+torch = { index = "pytorch-cu130" }
+torchvision = { index = "pytorch-cu130" }
 
 [[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[[tool.uv.index]]
+name = "paddle-cu130"
+url = "https://www.paddlepaddle.org.cn/packages/stable/cu130/"
 explicit = true
 
 [build-system]

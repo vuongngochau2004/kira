@@ -1,7 +1,7 @@
 """HTTP API of the OCR server, as KIRA's ``kira/providers/ocr.py`` calls it (docs/deployment.md).
 
 POST /ocr     multipart: file=<page image>, lang=vi -> {"lines": [{"text", "box", "score"}]}
-GET  /health  200 once the models are loaded
+GET  /health  200 once the models are loaded: {"status": "ok", "device": "gpu" | "cpu"}
 
 For testing by hand: GET / is a page that shows the lines read on an image or PDF page, and
 POST /render turns one PDF page into the PNG that KIRA would send.
@@ -33,6 +33,8 @@ TEST_PAGE = Path(__file__).with_name("test_page.html")
 
 
 class Recognizer(Protocol):
+    device: str
+
     def recognize(self, image: np.ndarray) -> list[Line]: ...
 
 
@@ -87,7 +89,7 @@ def create_app(load_engine: Callable[[], Recognizer] = _load_engine) -> FastAPI:
 
     @app.get("/health")
     async def health() -> dict[str, str]:
-        return {"status": "ok"}
+        return {"status": "ok", "device": engine[0].device}
 
     @app.post("/ocr")
     async def ocr(

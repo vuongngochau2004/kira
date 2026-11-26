@@ -138,6 +138,13 @@ services:
     ports:
       # Test page (http://localhost:8889/) and a backend run on the host; not open to the network.
       - "127.0.0.1:8889:8889"
+    deploy:
+      resources:
+        reservations:
+          devices:  # needs an NVIDIA GPU and the NVIDIA Container Toolkit (docs/deployment.md)
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
 
   frontend:
     build:

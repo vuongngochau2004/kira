@@ -50,7 +50,7 @@ dev-worker: ## Start Celery document worker
 	@echo "$(BLUE)Starting Celery worker...$(NC)"
 	@cd $(BACKEND_DIR) && source .venv/bin/activate && celery -A kira.worker.celery_app worker --loglevel=info --concurrency=$${CELERY_WORKER_CONCURRENCY:-1}
 
-dev-ocr: ## Start the OCR server on :8889 without Docker, test page at / (needs `make install-ocr`)
+dev-ocr: ## Start the OCR server on :8889 without Docker, test page at / (OCR_DEVICE=cpu without a GPU)
 	@echo "$(BLUE)Starting OCR server on port 8889...$(NC)"
 	@cd ocr && PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True .venv/bin/uvicorn ocr_server.main:create_app --factory --port 8889
 
@@ -109,7 +109,7 @@ install-backend: ## Install backend dependencies
 	@cd $(BACKEND_DIR) && uv sync --extra dev
 	@echo "$(GREEN)Backend dependencies installed$(NC)"
 
-install-ocr: ## Install the OCR server with its models (PaddlePaddle, PyTorch CPU)
+install-ocr: ## Install the OCR server with its models (PaddlePaddle, PyTorch; CUDA 13 builds)
 	@echo "$(BLUE)Installing OCR server dependencies...$(NC)"
 	@cd ocr && uv sync --extra models --extra dev
 	@echo "$(GREEN)OCR server dependencies installed$(NC)"
