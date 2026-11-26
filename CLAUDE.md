@@ -1,4 +1,6 @@
-# CLAUDE.md - KIRA Development Guide
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 Operating context for AI coding assistants and maintainers. `AGENTS.md` and `GEMINI.md` are symlinks to this file.
 
@@ -15,7 +17,7 @@ PDF/DOCX): authenticated upload, ingestion, hybrid retrieval and answers whose c
 Every model runs self-hosted; KIRA calls no external API. Positioning and target design:
 `docs/kira-repositioning.md`.
 
-**Rebuild in progress** (branch `rebuild/v2`, pre-rebuild state tagged `pre-rebuild`). Only files listed in
+**Rebuild** (`rebuild/v2`, now merged into `main`; pre-rebuild state tagged `pre-rebuild`). Only files listed in
 `docs/rebuild/keep.txt` survived; the plan's phases and their status are in `docs/kira-repositioning.md` §7.
 
 - Backend: FastAPI, Python 3.12, SQLAlchemy asyncio, Alembic (`backend/`)
@@ -30,7 +32,7 @@ Every model runs self-hosted; KIRA calls no external API. Positioning and target
 ## Repository Layout
 
 ```text
-backend/                 Python service (pyproject.toml, uv.lock, alembic.ini, Dockerfile)
+backend/                 Python service (pyproject.toml, alembic.ini, Dockerfile; no lockfile is tracked)
   kira/                  the application package
   tests/unit/<feature>/  unit tests, mirroring kira/<feature>/
   tests/integration/     tests that need Docker services (marker: integration)
@@ -195,23 +197,45 @@ make eval-docs EVAL_USER=you@org   # golden set against the running stack (eval/
 
 Run `make eval-docs` before and after any change to ingestion, retrieval or prompts and compare the reports.
 
-## Verification Before Committing
+Package managers: backend uses uv locally (`uv sync --extra dev`) but CI installs with `pip install -e ".[dev]"`;
+the venv may be `backend/.venv` or the repo-root `.venv` (the Makefile picks whichever exists). Frontend uses
+npm (`package-lock.json`; CI runs `npm ci --legacy-peer-deps`, Node 20). OCR uses `uv run --extra dev`.
+The repo-root `src/`, `tests/`, `uv.lock` are untracked pre-rebuild leftovers - ignore them.
 
-Backend (from `backend/`):
+Running one test:
 
 ```bash
-.venv/bin/ruff check kira tests
-.venv/bin/ruff format --check kira tests
-.venv/bin/mypy kira
-.venv/bin/pytest -m "not integration"
+cd backend && ../.venv/bin/python -m pytest tests/unit/search/test_sparse.py::test_name   # or backend/.venv
+cd frontend && npx vitest run src/features/chat/api.test.ts -t "name"
+cd ocr && uv run --extra dev pytest tests/test_segments.py -k name
 ```
+
+Test layout: backend `backend/tests/unit/<feature>/test_*.py` (pytest, `asyncio_mode = auto`, integration tests
+in `tests/integration/` marked `@pytest.mark.integration`); frontend `*.test.ts(x)` colocated under `src/`
+(vitest, jsdom); OCR `ocr/tests/test_*.py`.
+
+## Verification Before Committing
+
+These mirror `.github/workflows/ci.yml` (runs on push/PR to `main` and `develop`), which gates merges.
+
+Backend (from `backend/`, CI env sets `JWT_SECRET_KEY` and `APP_ENV=test`, plus a Redis service):
+
+```bash
+ruff check kira tests
+ruff format --check kira tests
+mypy kira
+pytest -m "not integration"
+```
+
+OCR (from `ocr/`): `ruff check .`, `ruff format --check .`, `pytest` (or `make lint-ocr test-ocr`).
 
 Frontend (from `frontend/`):
 
 ```bash
-npx eslint src/
-npx tsc --noEmit -p .
-npx vitest run --maxWorkers=4
+npm run lint          # eslint src/
+npx tsc --noEmit
+npm test              # vitest run
+npm run build
 ```
 
 Run the full suites when touching auth, DB models, document processing, retrieval, SSE shapes,
@@ -234,6 +258,8 @@ providers or the frontend API clients.
 
 ## Git
 
+- Default branch `main`. Branch off `main` as `<type>/<topic>` (`feat/ocr-server`, `fix/...`, `docs/...`) and
+  open a PR to `main`. `develop` still exists but is stale (last commit 2026-10-18, 52 commits behind `main`).
 - Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`), imperative mood.
 - Check `git status --short` before editing; never revert unrelated user changes.
 - Never commit `.env`, credentials or tokens.
