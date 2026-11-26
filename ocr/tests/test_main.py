@@ -11,6 +11,8 @@ from ocr_server.main import create_app
 
 
 class FakeEngine:
+    device = "cpu"
+
     def __init__(self) -> None:
         self.shapes: list[tuple[int, ...]] = []
 
@@ -37,7 +39,10 @@ def _png(mode: str = "RGB") -> bytes:
 
 
 def test_health(client: TestClient) -> None:
-    assert client.get("/health").status_code == 200
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "device": "cpu"}
 
 
 def test_ocr_returns_lines_in_the_contract_shape(client: TestClient, engine: FakeEngine) -> None:
