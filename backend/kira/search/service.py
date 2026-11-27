@@ -3,6 +3,7 @@
 import logging
 from uuid import UUID
 
+from kira.core.request_trace import record_search_call
 from kira.core.text import normalize_text
 from kira.providers.embedding import TEIEmbedding
 from kira.providers.rerank import TEIReranker
@@ -56,14 +57,18 @@ class SearchDocuments:
         self.candidates = candidates
         self.rerank_top = rerank_top
 
-    async def execute(self, query: str, user_id: UUID, limit: int = 8) -> list[SearchHit]:
+    async def execute(
+        self, query: str, user_id: UUID, limit: int = 8, *, document_id: UUID | None = None
+    ) -> list[SearchHit]:
         query = normalize_text(query)
         if not query:
             return []
+        record_search_call()
         fused = await self.vector_store.hybrid_search(
             dense=await self.embedding.embed(query),
             sparse=encode_query(query),
             user_id=user_id,
+            document_id=document_id,
             limit=self.rerank_top,
             prefetch_limit=self.candidates,
         )

@@ -81,3 +81,48 @@ async def test_thinking_can_be_left_to_the_server() -> None:
     await client.complete([{"role": "user", "content": "x"}], max_tokens=8)
 
     assert "chat_template_kwargs" not in seen["body"]
+
+
+async def test_evaluation_records_provider_usage_across_stream_and_rewrite_without_yielding_it():
+    def handler(request):
+        if not json.loads(request.content)["stream"]:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"content": "q"}}],
+                    "usage": {"prompt_tokens": 8, "completion_tokens": 1},
+                },
+            )
+        assert json.loads(request.content)["stream_options"] == {"include_usage": True}
+        events = [
+            {"choices": [{"delta": {"reasoning_content": "..."}}]},
+            {"choices": [{"delta": {"content": "ok"}}]},
+            {"choices": [], "usage": {"prompt_tokens": 19, "completion_tokens": 7}},
+        ]
+        return httpx.Response(200, text="".join(f"data: {json.dumps(e)}\n\n" for e in events))
+
+    llm = _client(handler)
+    with request_trace(capture_usage=True) as trace:
+        await llm.complete([], 8)
+        assert [part async for part in llm.stream([], 8)] == ["ok"]
+    assert trace.model_calls == 2
+    assert (trace.input_tokens, trace.output_tokens) == (27, 8)
+    assert trace.first_model_token_ms is not None
+
+
+async def test_missing_usage_on_any_model_call_keeps_whole_turn_usage_unavailable():
+    available = {"prompt_tokens": 12, "completion_tokens": 3}
+    replies = [{"usage": available}, {}]
+    llm = _client(
+        lambda request: httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "ok"}}],
+                **replies.pop(0),
+            },
+        )
+    )
+    with request_trace(capture_usage=True) as trace:
+        await llm.complete([], 8)
+        await llm.complete([], 8)
+    assert trace.input_tokens is None and trace.output_tokens is None

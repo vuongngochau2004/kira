@@ -95,6 +95,16 @@ async def test_blank_query_or_no_candidates_returns_nothing() -> None:
     assert await search.execute("thời hạn", USER) == []
 
 
+async def test_search_scopes_candidates_to_the_requested_document_and_owner() -> None:
+    document_id = uuid.uuid4()
+    store = FakeStore([])
+    search = SearchDocuments(FakeEmbedding(), store, FakeReranker())
+
+    await search.execute("thời hạn", USER, document_id=document_id)
+
+    assert (store.calls[0]["user_id"], store.calls[0]["document_id"]) == (USER, document_id)
+
+
 async def test_only_the_top_fused_candidates_are_reranked() -> None:
     reranker = FakeReranker([0.2, 0.9])
     search = SearchDocuments(

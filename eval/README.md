@@ -41,6 +41,6 @@ git-ignored except for the synthetic DOCX. Questions about `doc04.pdf` (q12–q1
 | Retrieval recall | evidence items found among the sources given to the LLM, averaged over answerable questions | ≥ 90% |
 | Citation precision | citations that point to an evidence passage / all citations | ≥ 90% |
 | Answer correctness | LLM judge says `correct` or `partial` | ≥ 85% |
-| Correct "not found" | `no_answer` questions answered without any citation | ≥ 90% |
+| Correct "not found" | `no_answer` questions answered without a citation; agent chat also requires an explicit missing-evidence result from the documents workflow | ≥ 90% |
 | Refused although answerable | answerable questions answered without any citation | reported |
 | Time to first token, p95 | from the question to the first streamed token | ≤ 3 s |

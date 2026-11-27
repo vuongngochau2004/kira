@@ -1,11 +1,15 @@
 """Chat HTTP endpoints: conversation CRUD and the streaming answer endpoint."""
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kira.agent.actions import DecisionError, decide_action
+from kira.agent.registry import Registry
+from kira.agent.schemas import ActionDecision, ActionPreview
 from kira.auth.dependencies import get_current_user
 from kira.auth.rate_limit import limit_user_requests
 from kira.chat.repository import (
@@ -23,7 +27,7 @@ from kira.constants import (
 )
 from kira.db.models import User
 from kira.db.session import get_session
-from kira.deps import answer_service
+from kira.deps import agent_registry, chat_service
 
 router = APIRouter()
 limit_chat_request = limit_user_requests("chat", maximum=60, window_seconds=60)
@@ -49,7 +53,13 @@ async def chat_stream(
         conversation_id = conversation.id
 
     return StreamingResponse(
-        stream_chat_events(request.message, current_user.id, conversation_id, db, answer_service()),
+        stream_chat_events(
+            request.message,
+            current_user.id,
+            conversation_id,
+            db,
+            chat_service(current_user.role, conversation_id),
+        ),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache, no-transform",
@@ -181,3 +191,31 @@ async def delete_conversation_endpoint(
         )
 
     return {"status": "success", "message": "Conversation deleted successfully"}
+
+
+@router.post(
+    "/conversations/{conversation_id}/messages/{message_id}/actions/{operation_id}/{decision}"
+)
+async def decide_saved_action(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    operation_id: uuid.UUID,
+    decision: Literal["confirm", "cancel"],
+    snapshot: ActionDecision,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+    registry: Registry = Depends(agent_registry),
+) -> ActionPreview:
+    try:
+        return await decide_action(
+            registry,
+            db,
+            current_user.id,
+            conversation_id,
+            message_id,
+            operation_id,
+            decision,
+            snapshot,
+        )
+    except DecisionError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc

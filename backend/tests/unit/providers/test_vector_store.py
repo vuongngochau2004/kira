@@ -1,4 +1,5 @@
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 from qdrant_client import AsyncQdrantClient, models
@@ -63,6 +64,34 @@ async def test_hybrid_search_without_query_terms_uses_dense_only(store: QdrantVe
     )
 
     assert [hit.text for hit in hits] == ["quy-che-1"]
+
+
+async def test_scoped_search_filters_both_prefetches_and_fusion(monkeypatch) -> None:
+    client = AsyncQdrantClient(location=":memory:")
+    store = QdrantVectorStore(client=client, collection="pair", dense_size=3)
+    selected = uuid.uuid4()
+    await store.upsert(
+        [
+            _doc(ALICE, str(selected), 0, [0.0, 1.0, 0.0], {11: 0.1}),
+            _doc(ALICE, "other-version", 0, [1.0, 0.0, 0.0], {11: 1.0}),
+            _doc(BOB, str(selected), 1, [1.0, 0.0, 0.0], {11: 1.0}),
+        ]
+    )
+    query_points = AsyncMock(wraps=client.query_points)
+    monkeypatch.setattr(client, "query_points", query_points)
+
+    hits = await store.hybrid_search(
+        [1.0, 0.0, 0.0], SparseVector([11], [1.0]), ALICE, 5, 1, document_id=selected
+    )
+
+    assert [hit.text for hit in hits] == [f"{selected}-0"]
+    request = query_points.await_args.kwargs
+    assert [prefetch.using for prefetch in request["prefetch"]] == ["dense", "sparse"]
+    for scope in [request["query_filter"], *(item.filter for item in request["prefetch"])]:
+        assert {condition.key: condition.match.value for condition in scope.must} == {
+            "user_id": str(ALICE),
+            "document_id": str(selected),
+        }
 
 
 async def test_delete_document_removes_only_its_points(store: QdrantVectorStore) -> None:

@@ -11,7 +11,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/features/auth/store'
-import { chatAPI, conversationsAPI } from '@/features/chat/api'
+import { chatAPI, conversationsAPI, type ConversationMessage } from '@/features/chat/api'
+import { readAnswerParts } from '@/features/chat/answer-parts'
 import { CONVERSATIONS_KEY } from '@/features/chat/hooks/use-conversations'
 import { useConversationStore } from '@/features/chat/stores/conversation-store'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
@@ -59,12 +60,14 @@ function newTurn(content: string, optimistic: boolean): [Message, Message] {
   return [user, assistant]
 }
 
-function savedMessage(msg: { id: string; role: string; content: string; created_at: string; sources?: unknown }): Message {
+function savedMessage(msg: ConversationMessage, conversationId: string): Message {
   const base = { id: msg.id, content: msg.content || '', timestamp: new Date(msg.created_at), isStreaming: false }
   if (msg.role !== 'assistant') return { ...base, role: 'user' }
   return {
     ...base,
     role: 'assistant',
+    savedConversationId: conversationId,
+    parts: readAnswerParts(msg.metadata?.parts_version, msg.metadata?.parts, base.content),
     sources: ensureFlatSources(msg.sources as RawCitationItem[] | undefined),
     streamingState: 'complete',
   }
@@ -115,7 +118,7 @@ export function useChat() {
     const saved = builder?.getState().finalized === true
     if (!saved) builder?.stop()
     setMessages((prev) => prev.map((msg) => msg.id === id
-      ? { ...msg, streamingState: saved ? 'complete' : 'stopped', isStreaming: false, sources: saved ? msg.sources : undefined }
+      ? { ...msg, streamingState: saved ? 'complete' : 'stopped', isStreaming: false, unsaved: !saved, sources: saved ? msg.sources : undefined }
       : msg
     ))
   }, [])
@@ -127,7 +130,9 @@ export function useChat() {
     stateBuilderRef.current = builder
     assistantMsgIdRef.current = assistantId
     setIsLoading(true)
-    const fail = (text: string) => patchMessage(assistantId, { content: `❌ ${text}`, streamingState: 'error', isStreaming: false })
+    const fail = (text: string) => patchMessage(assistantId, {
+      content: `❌ ${text}`, streamingState: 'error', isStreaming: false, unsaved: true, sources: undefined,
+    })
 
     try {
       let tokens = 0
@@ -143,14 +148,21 @@ export function useChat() {
         const state = builder.getState()
         patchMessage(assistantId, {
           content: state.content,
+          parts: state.parts,
+          toolLabel: state.toolLabel,
           sources: state.sources.length > 0 ? [...state.sources] : undefined,
           streamingState: state.status,
           isStreaming: !['complete', 'stopped', 'error'].includes(state.status),
         })
         if (type === 'done') {
+          const saved = data as { message_id?: unknown; conversation_id?: unknown } | null
+          if (saved?.conversation_id === conversationId && typeof saved.message_id === 'string' && saved.message_id) {
+            patchMessage(assistantId, { id: saved.message_id, savedConversationId: conversationId })
+          }
           patchMessage(userId, { unsaved: false })
           // A new conversation, or one just named after its first question, appears in the sidebar.
           void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY })
+          break
         }
         if (type === 'token' && ++tokens % STREAM_PAINT_INTERVAL_TOKENS === 0) await waitForNextPaint()
       }
@@ -174,9 +186,10 @@ export function useChat() {
   const loadConversation = useCallback(async (id: string) => {
     try {
       const conversation = await conversationsAPI.get(id)
-      setMessages(conversation.messages.map(savedMessage))
+      if (useConversationStore.getState().activeConversationId !== id) return
+      setMessages(conversation.messages.map((message) => savedMessage(message, id)))
     } catch (err) {
-      setError(errorMessage(err, 'Không tải được cuộc trò chuyện.'))
+      if (useConversationStore.getState().activeConversationId === id) setError(errorMessage(err, 'Không tải được cuộc trò chuyện.'))
     }
   }, [])
 
@@ -195,10 +208,12 @@ export function useChat() {
       return
     }
     skipConversationLoadForRef.current = null
+    cleanup()
+    setError(null)
     setMessages([])
     replaceSourcesForConversation(activeConversationId, [])
     loadConversation(activeConversationId)
-  }, [activeConversationId, mounted, isAuthenticated, isCreatingConversation, loadConversation, replaceSourcesForConversation])
+  }, [activeConversationId, mounted, isAuthenticated, isCreatingConversation, cleanup, loadConversation, replaceSourcesForConversation])
 
   // A new chat starts empty. Not re-run when creating the first conversation ends: a failed creation
   // must keep its error and retry button.

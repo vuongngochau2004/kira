@@ -18,7 +18,7 @@ from uuid import UUID
 from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.constants import DocumentStatus
 from kira.db.session import async_session_factory
-from kira.deps import answer_service, document_repository, get_llm
+from kira.deps import answer_service, chat_service, document_repository, get_llm
 from kira.evaluation.golden import GoldenQuestion, GoldenSetError, load_golden
 from kira.evaluation.judge import AnswerJudge
 from kira.evaluation.report import render, summarize
@@ -37,7 +37,7 @@ async def _user_files(email: str) -> tuple[UUID, set[str]] | None:
 
 
 async def evaluate(
-    questions: list[GoldenQuestion], email: str, judge: bool, out: Path | None
+    questions: list[GoldenQuestion], email: str, judge: bool, out: Path | None, chat: bool = False
 ) -> int:
     found = await _user_files(email)
     if found is None:
@@ -48,7 +48,8 @@ async def evaluate(
     if missing:
         print(f"Not processed for {email} (their questions will score 0): {', '.join(missing)}")
 
-    runner = EvalRunner(answer_service(), AnswerJudge(get_llm()) if judge else None)
+    service = chat_service("user", None) if chat else answer_service()
+    runner = EvalRunner(service, AnswerJudge(get_llm()) if judge else None)
     results = []
     for question in questions:
         result = await runner.run(question, user_id)
@@ -75,6 +76,7 @@ def main() -> None:
     parser.add_argument("--only", help="comma-separated question ids")
     parser.add_argument("--no-judge", action="store_true", help="skip the LLM correctness judge")
     parser.add_argument("--out", type=Path, help="write metrics and per-question results as JSON")
+    parser.add_argument("--chat", action="store_true", help="evaluate the full agent chat workflow")
     args = parser.parse_args()
     try:
         questions = load_golden(args.golden)
@@ -84,7 +86,9 @@ def main() -> None:
     if args.only:
         wanted = set(args.only.split(","))
         questions = [q for q in questions if q.id in wanted]
-    raise SystemExit(asyncio.run(evaluate(questions, args.user, not args.no_judge, args.out)))
+    raise SystemExit(
+        asyncio.run(evaluate(questions, args.user, not args.no_judge, args.out, args.chat))
+    )
 
 
 if __name__ == "__main__":

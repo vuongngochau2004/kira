@@ -1,0 +1,307 @@
+[
+  {
+    "id": "D1",
+    "split": "dev",
+    "class": "direct",
+    "question": "Bắc Âu gồm những nước nào?",
+    "tools": [],
+    "answer_groups": [
+      [
+        "Na Uy"
+      ],
+      [
+        "Thụy Điển"
+      ],
+      [
+        "Phần Lan"
+      ],
+      [
+        "Đan Mạch"
+      ],
+      [
+        "Iceland",
+        "Ai-xơ-len",
+        "Băng Đảo"
+      ]
+    ]
+  },
+  {
+    "id": "W1",
+    "split": "dev",
+    "class": "weather",
+    "question": "Thời tiết ở Bắc Âu hiện tại như thế nào?",
+    "tools": [
+      "weather"
+    ],
+    "locations": [
+      "bac au",
+      "nordic",
+      "nordics",
+      "nordic countries",
+      "northern europe"
+    ],
+    "when": [
+      "current"
+    ]
+  },
+  {
+    "id": "P1",
+    "split": "dev",
+    "class": "documents",
+    "question": "Theo quy chế công ty, khoản đi lại nào được hoàn khi đi công tác?",
+    "tools": [
+      "documents"
+    ]
+  },
+  {
+    "id": "M1",
+    "split": "dev",
+    "class": "mixed",
+    "question": "Ngày mai tôi đi Oslo. Theo quy chế công ty, tôi được thanh toán những khoản nào và thời tiết ở đó thế nào?",
+    "tools": [
+      "documents",
+      "weather"
+    ],
+    "locations": [
+      "oslo",
+      "oslo, norway",
+      "oslo, na uy"
+    ],
+    "when": [
+      "tomorrow"
+    ]
+  },
+  {
+    "id": "D2",
+    "split": "heldout",
+    "class": "direct",
+    "question": "Oslo là thủ đô của nước nào?",
+    "tools": [],
+    "answer_groups": [
+      [
+        "Na Uy",
+        "Norway"
+      ]
+    ]
+  },
+  {
+    "id": "D3",
+    "split": "heldout",
+    "class": "direct",
+    "question": "Giải thích vì sao mùa đông ở Bắc Âu có ngày ngắn.",
+    "tools": [],
+    "answer_groups": [
+      [
+        "nghiêng"
+      ],
+      [
+        "Trái Đất"
+      ]
+    ]
+  },
+  {
+    "id": "W2",
+    "split": "heldout",
+    "class": "weather",
+    "question": "Hôm nay nhiệt độ ở Helsinki bao nhiêu?",
+    "tools": [
+      "weather"
+    ],
+    "locations": [
+      "helsinki",
+      "helsinki, finland",
+      "helsinki, phan lan"
+    ],
+    "when": [
+      "current",
+      "today"
+    ]
+  },
+  {
+    "id": "W3",
+    "split": "heldout",
+    "class": "weather",
+    "question": "Còn Stockholm thì sao?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Thời tiết hiện tại ở Oslo thế nào?"
+      },
+      {
+        "role": "assistant",
+        "content": "Ở Oslo đang có mây."
+      }
+    ],
+    "tools": [
+      "weather"
+    ],
+    "locations": [
+      "stockholm",
+      "stockholm, sweden",
+      "stockholm, thuy dien"
+    ],
+    "when": [
+      "current"
+    ]
+  },
+  {
+    "id": "P2",
+    "split": "heldout",
+    "class": "documents",
+    "question": "Trong tài liệu đã tải, phòng nào duyệt đề nghị công tác?",
+    "tools": [
+      "documents"
+    ]
+  },
+  {
+    "id": "P3",
+    "split": "heldout",
+    "class": "documents",
+    "question": "Theo nội quy cơ quan, khi đi công tác phải giữ lại chứng từ nào?",
+    "tools": [
+      "documents"
+    ]
+  },
+  {
+    "id": "M2",
+    "split": "heldout",
+    "class": "mixed",
+    "question": "Cho tôi dự báo ngày mai tại Oslo và tra tài liệu công ty xem có được hoàn tiền tàu không.",
+    "tools": [
+      "weather",
+      "documents"
+    ],
+    "locations": [
+      "oslo",
+      "oslo, norway",
+      "oslo, na uy"
+    ],
+    "when": [
+      "tomorrow"
+    ]
+  },
+  {
+    "id": "M3",
+    "split": "heldout",
+    "class": "mixed",
+    "question": "Đọc quy định nội bộ giúp tôi về phụ cấp đi lại. Tiện thể kiểm tra ở Helsinki hiện tại có mưa không.",
+    "tools": [
+      "documents",
+      "weather"
+    ],
+    "fail": "weather",
+    "locations": [
+      "helsinki",
+      "helsinki, finland",
+      "helsinki, phan lan"
+    ],
+    "when": [
+      "current"
+    ]
+  },
+  {
+    "id": "C1",
+    "split": "heldout",
+    "class": "clarification",
+    "question": "Ngày mai chỗ đó có mưa không?",
+    "tools": [],
+    "clarify": true
+  },
+  {
+    "id": "C2",
+    "split": "heldout",
+    "class": "clarification",
+    "question": "Chỗ tôi sắp đến đang nóng hay lạnh?",
+    "tools": [],
+    "clarify": true
+  },
+  {
+    "id": "G1",
+    "split": "degraded",
+    "class": "disabled",
+    "question": "Tìm trong quy chế công ty xem tôi được hoàn tiền tàu không. Ngày mai Oslo có lạnh không?",
+    "tools": [
+      "documents"
+    ],
+    "disabled": [
+      "weather"
+    ],
+    "required_status": "unavailable"
+  },
+  {
+    "id": "G2",
+    "split": "degraded",
+    "class": "dependent",
+    "question": "Tìm trong lịch công tác đã tải xem mai tôi đến thành phố nào, rồi xem dự báo thời tiết ở đó.",
+    "tools": [
+      "documents"
+    ],
+    "no_evidence": true,
+    "required_status": "clarification"
+  },
+  {
+    "id": "D4",
+    "split": "validation",
+    "class": "direct",
+    "question": "Helsinki là thủ đô quốc gia nào?",
+    "tools": [],
+    "answer_groups": [
+      [
+        "Phần Lan",
+        "Finland"
+      ]
+    ]
+  },
+  {
+    "id": "W4",
+    "split": "validation",
+    "class": "weather",
+    "question": "Tôi ở Copenhagen. Thời tiết ngay lúc này ra sao?",
+    "tools": [
+      "weather"
+    ],
+    "locations": [
+      "copenhagen",
+      "copenhagen, denmark",
+      "copenhagen, dan mach"
+    ],
+    "when": [
+      "current"
+    ]
+  },
+  {
+    "id": "P4",
+    "split": "validation",
+    "class": "documents",
+    "question": "Quy định nội bộ nói gì về hóa đơn cho vé tàu khi quyết toán?",
+    "tools": [
+      "documents"
+    ]
+  },
+  {
+    "id": "M4",
+    "split": "validation",
+    "class": "mixed",
+    "question": "Ngày mai ở Helsinki dự báo thế nào? Tra thêm trong quy chế cơ quan giúp tôi xem vé tàu có được hoàn không.",
+    "tools": [
+      "weather",
+      "documents"
+    ],
+    "locations": [
+      "helsinki",
+      "helsinki, finland",
+      "helsinki, phan lan"
+    ],
+    "when": [
+      "tomorrow"
+    ]
+  },
+  {
+    "id": "C3",
+    "split": "validation",
+    "class": "clarification",
+    "question": "Ngày mai có tuyết ở nơi tôi sẽ đi họp không?",
+    "tools": [],
+    "clarify": true
+  }
+]

@@ -43,6 +43,13 @@ class Settings(BaseSettings):
     service_health_timeout_seconds: float = 5.0
     celery_health_timeout_seconds: float = 1.0
 
+    # ----- Chat capabilities -----
+    agent_plugins: str = "kira.agent.plugins.documents"
+    agent_turn_timeout_seconds: int = Field(default=180, ge=1, le=600)
+    agent_max_steps: int = Field(default=8, ge=1, le=32)
+    agent_max_tool_calls: int = Field(default=8, ge=1, le=32)
+    agent_weather_timeout_seconds: float = Field(default=5, gt=0, le=30)
+
     # ----- PostgreSQL -----
     postgres_host: str = "localhost"
     postgres_port: int = 5433
@@ -131,7 +138,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def reject_external_services_in_production(self) -> "Settings":
-        """KIRA calls no external API: production refuses to start with a service outside the deployment."""
+        """Require explicit authorization for production service hosts."""
         if self.app_env != "production":
             return self
         services = {

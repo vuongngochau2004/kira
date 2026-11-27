@@ -3,6 +3,8 @@
 import { memo } from 'react'
 import { Check, Copy, Pencil } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
+import type { AnswerPart } from '@/features/chat/answer-parts'
+import { ActionPreview } from '@/features/chat/components/ActionPreview'
 import { StreamingText } from '@/features/chat/components/StreamingText'
 import type { ChatSource, Message } from '@/features/chat/types'
 import { cn } from '@/lib/utils'
@@ -10,6 +12,7 @@ import { cn } from '@/lib/utils'
 function streamLabel(message: Message): string | null {
   if (message.streamingState === 'stopped') return 'Đã dừng. Bản nháp chưa được lưu.'
   if (!message.isStreaming) return null
+  if (message.streamingState === 'tool') return message.toolLabel || 'Đang xử lý yêu cầu…'
   if (message.streamingState === 'generating') return 'Đang soạn câu trả lời…'
   if (message.streamingState === 'retrieving') return 'Đang tìm trong tài liệu…'
   return 'Đang kết nối…'
@@ -25,6 +28,39 @@ interface MessageRowProps {
   onCitationClick: (index: number, source: ChatSource) => void
   onCopy: (message: Message) => void
   onEdit: (message: Message) => void
+}
+
+const partNames = new Map([['documents', 'Tài liệu'], ['weather', 'Thời tiết'], ['agent', 'Trả lời']])
+const outcomeLabels = {
+  missing: 'Thiếu dữ liệu',
+  clarification: 'Cần làm rõ',
+  unavailable: 'Tạm thời không khả dụng',
+}
+
+function AnswerParts({ parts, sources, onCitationClick, messageId, conversationId }: {
+  parts: AnswerPart[]
+  sources?: ChatSource[]
+  onCitationClick: MessageRowProps['onCitationClick']
+  messageId: string
+  conversationId?: string
+}) {
+  return (
+    <div className="space-y-4">
+      {parts.map((part, index) => (
+        <div key={index} className="space-y-1">
+          {parts.length > 1 && <h3 className="text-[14px] font-semibold">{partNames.get(part.plugin) ?? part.plugin}</h3>}
+          {part.status !== 'success' && <p className="text-[13px] text-muted-foreground">{outcomeLabels[part.status]}</p>}
+          <StreamingText content={part.text} className="text-[15px] leading-[1.7]" sources={sources} onCitationClick={onCitationClick} />
+          {part.attribution && !part.text.includes(part.attribution) && (
+            <p className="text-[12px] text-muted-foreground">{part.attribution}</p>
+          )}
+          {part.action && conversationId && (
+            <ActionPreview key={part.action.operation_id} initial={part.action} conversationId={conversationId} messageId={messageId} />
+          )}
+        </div>
+      ))}
+    </div>
+  )
 }
 
 /** A question (bordered, right) or an answer (plain text) with its hover action. */
@@ -63,7 +99,9 @@ export const MessageRow = memo(({ message, isLoading, answerPending = false, cop
           {label}
         </div>
       )}
-      {(message.content || !message.isStreaming) && (
+      {message.parts ? (
+        <AnswerParts parts={message.parts} sources={message.sources} onCitationClick={onCitationClick} conversationId={message.savedConversationId} messageId={message.id} />
+      ) : (message.content || !message.isStreaming) && (
         <StreamingText
           content={message.content || ''}
           isStreaming={streaming}

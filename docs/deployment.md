@@ -1,9 +1,7 @@
 # Deploying KIRA on-prem
 
-KIRA runs entirely inside the deployment: the app (API, Celery worker, frontend), its stores (PostgreSQL,
-Qdrant, MinIO, Redis), the OCR server and the model servers it calls (TEI for embeddings and reranking, an
-OpenAI-compatible LLM server). It calls no external API, and `APP_ENV=production` refuses to start when a
-service URL points elsewhere.
+The default deployment keeps the app, stores, OCR, TEI and LLM within the organization.
+An optional chat plugin can look up public weather data. Its destination and data contract are described below.
 
 ## What runs where
 
@@ -51,6 +49,40 @@ At startup with `APP_ENV=production` the API, the worker and the CLIs refuse to 
   `OCR_BASE_URL` (when OCR is enabled). Allowed: private and loopback IPs, names without a dot (compose
   services), `*.internal`, `*.local`, `*.lan`, and the hosts in `EGRESS_ALLOWED_HOSTS` (for self-hosted
   servers under a public domain; `.example.vn` allows its subdomains).
+
+## Chat workflows
+
+Every authenticated chat turn runs through the Harness agent worker. Install the backend with
+`make install-backend` on a platform supported by the pinned SDK runtime. The standard API
+and Celery image includes the SDK, MCP and timezone data. The documents plugin is enabled by
+default. To also offer weather lookups, configure the installed workflows in the deployment:
+
+```dotenv
+AGENT_PLUGINS=kira.agent.plugins.documents,kira.agent.plugins.weather
+```
+
+- The document plugin calls the existing authenticated retrieval and answer workflow. The same chat
+  accepts general questions, follow-ups and work that requires more than one enabled tool.
+- Weather uses a fixed HTTPS forecast endpoint at `api.open-meteo.com/v1/forecast`. Production requires
+  adding the exact host `api.open-meteo.com` to the existing `EGRESS_ALLOWED_HOSTS` list. The public
+  endpoint serves the provider's free non-commercial API. Commercial deployment requires a separately
+  licensed and configured integration. Weather can stay disabled on offline or commercial deployments.
+  [API documentation](https://open-meteo.com/en/docs) · [Terms](https://open-meteo.com/en/terms) · [Attribution](https://open-meteo.com/en/licence)
+- The weather plugin resolves six Nordic cities locally. A regional lookup samples Oslo, Stockholm
+  and Helsinki. A request carries coordinates, date/time parameters, units and requested weather
+  variables. HTTPS redirects and environment proxies are disabled. The saved weather part includes
+  local validity time, UTC retrieval time and provider attribution.
+- Configure the per-turn deadline, model steps, tool calls and weather timeout using the `AGENT_*`
+  variables in `.env.example`. `ANSWER_MAX_TOKENS` bounds model output per call. Each turn gets an
+  isolated Harness worker and a list of role-authorized tools. The host validates tool arguments.
+- Add a trusted Python module with a `create(services) -> Plugin` factory to the installed backend
+  and include its dotted path in `AGENT_PLUGINS`. The server loads the list on startup.
+  Read plugins return a `Part`. A prepare plugin returns a draft. Its executor is reachable through
+  an authenticated confirmation tied to the stored arguments, message, conversation and expiry.
+  The invitation executor in the tests is synthetic. The application ships two read plugins.
+- Roll back by deploying the previous application image and its matching configuration. Verify
+  that conversations saved by the candidate reopen with their citations. Pilot measurements and
+  reproduction commands are in the [agent evaluation](../eval/agent/README.md).
 
 ## Offline machines
 

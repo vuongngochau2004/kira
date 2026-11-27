@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, field
 
+from kira.documents.ingestion.model import Block
+
 
 class DocumentNotFoundError(Exception):
     """No such document for this user."""
@@ -12,7 +14,23 @@ class DocumentConflictError(Exception):
 
 
 class PageNotAvailableError(Exception):
-    """The document is not a PDF or has no such page."""
+    """The requested physical page or its content is unavailable."""
+
+
+class PageUnreadableError(PageNotAvailableError):
+    """The stored model contains this physical page but it has no readable text."""
+
+
+@dataclass(frozen=True)
+class PageContent:
+    """Reading-ordered evidence and extraction status of a physical page."""
+
+    number: int
+    filename: str
+    blocks: list[Block]
+    ocr_used: bool
+    ocr_confidence: float | None
+    error: str | None
 
 
 @dataclass(frozen=True)

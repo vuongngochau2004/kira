@@ -1,6 +1,9 @@
 # KIRA: Định vị lại và thiết kế lại cho production
 
 > Trạng thái: **Đề xuất** · Ngày: 2026-11-22 · Nhánh khảo sát: `refactor/restructure` (commit `8839d79`)
+>
+> Rebuild đã được merge vào `main`. Xem [kiến trúc hệ thống hiện hành](kira-architecture.md) để theo dõi
+> luồng xử lý tài liệu, truy xuất và hỏi đáp đang chạy.
 
 ## 0. Tóm tắt
 

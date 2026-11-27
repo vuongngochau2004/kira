@@ -10,15 +10,16 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /uvx /bin/
 
 # Dependencies first for layer caching. uv.lock is gitignored, so fall back to resolving.
 COPY pyproject.toml uv.lock* ./
-RUN if [ -f uv.lock ]; then uv sync --frozen --no-install-project; \
-    else uv sync --no-install-project; fi
+RUN set -eu; set -- --no-install-project; \
+    if [ -f uv.lock ]; then set -- "$@" --frozen; fi; \
+    uv sync "$@"
 
 COPY alembic.ini ./
 COPY kira/ kira/

@@ -8,7 +8,7 @@
 """
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
@@ -41,7 +41,7 @@ class AnswerEvent:
     (the ``SearchHit`` list the LLM was given; used by the evaluation, never sent to the client).
     """
 
-    kind: Literal["status", "token", "final"]
+    kind: Literal["status", "token", "parts", "final"]
     data: dict[str, Any]
 
 
@@ -62,7 +62,7 @@ class AnswerQuestion:
 
     async def stream(
         self, question: str, user_id: UUID, history: list[dict[str, str]]
-    ) -> AsyncIterator[AnswerEvent]:
+    ) -> AsyncGenerator[AnswerEvent, None]:
         history = [{"role": t["role"], "content": strip_markers(t["content"])} for t in history]
         yield AnswerEvent("status", {"stage": "searching"})
         query = await self._standalone(question, history)

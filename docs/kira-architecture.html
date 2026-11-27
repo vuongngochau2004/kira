@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KIRA architecture</title>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -29,6 +28,17 @@
     }
 
     .frame { max-width: 1280px; width: 100%; }
+    .details { margin-top: 1rem; font-size: 0.875rem; }
+    .details a { color: #2e5aa8; }
+    h2 { font-size: 1.25rem; font-weight: 600; margin: 2rem 0 .5rem; }
+    .caption { max-width: 85ch; line-height: 1.55; color: var(--color-muted); }
+    .overview .node { fill: #fff; stroke: #737d8c; }
+    .overview .primary { fill: #fff8f2; stroke: var(--color-accent); }
+    .overview .edge { fill: none; stroke: var(--color-muted); stroke-width: 1.6; marker-end: url(#runtime-arrow); }
+    .overview text { fill: var(--color-ink); }
+    .overview .name { font-size: 18px; font-weight: 600; }
+    .overview .sub { font-size: 13px; }
+    .overview .label { font: 12px var(--font-mono); fill: var(--color-muted); }
     /* The SVG holds its readable width (min-width == the viewBox width, so the
        type ramp is never silently scaled down). This wrapper lets a narrow
        screen scroll the diagram instead of the whole page. */
@@ -67,13 +77,101 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">Architecture · KIRA</p>
-    <h1>KIRA: on-prem document Q&amp;A, from upload to cited answer</h1>
+    <h1>KIRA system architecture</h1>
+    <p class="caption">Uploads become a per-user search index. Every chat turn enters the agent, which can invoke document Q&amp;A using that index. Operators can also compare two selected PDFs from the command line.</p>
+    <div class="diagram-container" tabindex="0" aria-label="Runtime paths">
+      <svg class="overview" viewBox="0 0 1280 544" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="runtime-title runtime-desc">
+        <title id="runtime-title">KIRA entry points and execution paths</title>
+        <desc id="runtime-desc">Next.js calls FastAPI. Uploads queue Celery ingestion. Every chat turn uses a Harness worker with authorized tools. A separate CLI compares two indexed PDFs through scoped tools and returns validated JSON.</desc>
+        <defs><marker id="runtime-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#4f5d75"/></marker></defs>
+        <text class="label" x="16" y="36">ENTRY POINT</text>
+        <text class="label" x="288" y="36">REQUEST CONTEXT</text>
+        <text class="label" x="592" y="36">EXECUTION</text>
+        <text class="label" x="944" y="36">RESULT</text>
+        <path class="edge" d="M224 220 H288"/>
+        <path class="edge" d="M512 132 H544 Q552 132 552 124 V108 Q552 100 560 100 H592"/>
+        <path class="edge" d="M512 220 H592"/>
+        <path class="edge" d="M728 260 V300" stroke-dasharray="5 4"/>
+        <path class="edge" d="M864 100 H944"/>
+        <path class="edge" d="M864 220 H944"/>
+        <path class="edge" d="M864 340 H944" stroke-dasharray="5 4"/>
+        <path class="edge" d="M224 476 H288"/>
+        <path class="edge" d="M512 476 H592"/>
+        <path class="edge" d="M864 476 H944"/>
+        <g>
+          <rect class="node" x="16" y="180" width="208" height="80" rx="8"/>
+          <text class="name" x="32" y="214">Next.js web UI</text>
+          <text class="sub" x="32" y="238">Upload · chat · view sources</text>
+        </g>
+        <g>
+          <rect class="node" x="288" y="76" width="224" height="288" rx="8"/>
+          <text class="name" x="304" y="110">FastAPI</text>
+          <text class="sub" x="304" y="134">JWT cookie · user scope</text>
+        </g>
+        <g>
+          <rect class="node" x="592" y="60" width="272" height="80" rx="8"/>
+          <text class="name" x="608" y="94">Redis → Celery</text>
+          <text class="sub" x="608" y="118">Parse, OCR as needed, then index</text>
+        </g>
+        <g>
+          <rect class="primary" x="592" y="180" width="272" height="80" rx="8"/>
+          <text class="name" x="608" y="214">Harness agent worker</text>
+          <text class="sub" x="608" y="238">Selects tools or finishes the turn</text>
+        </g>
+        <g>
+          <rect class="node" x="592" y="300" width="272" height="80" rx="8"/>
+          <text class="name" x="608" y="334">Tool executor · TurnTools</text>
+          <text class="sub" x="608" y="358">Runs authorized workflows</text>
+        </g>
+        <g>
+          <rect class="node" x="944" y="60" width="320" height="80" rx="8"/>
+          <text class="name" x="960" y="94">Indexed document</text>
+          <text class="sub" x="960" y="118">MinIO model · Qdrant chunks · SQL state</text>
+        </g>
+        <g>
+          <rect class="node" x="944" y="180" width="320" height="80" rx="8"/>
+          <text class="name" x="960" y="214">Streamed answer</text>
+          <text class="sub" x="960" y="238">Citations link back to source pages</text>
+        </g>
+        <g>
+          <rect class="node" x="944" y="300" width="320" height="80" rx="8"/>
+          <text class="name" x="960" y="334">Workflow results</text>
+          <text class="sub" x="960" y="358">Document Q&amp;A · optional weather lookup</text>
+        </g>
+        <g>
+          <rect class="node" x="16" y="436" width="208" height="80" rx="8"/>
+          <text class="name" x="32" y="470">Comparison CLI</text>
+          <text class="sub" x="32" y="494">Operator invocation</text>
+        </g>
+        <g>
+          <rect class="node" x="288" y="436" width="224" height="80" rx="8"/>
+          <text class="name" x="304" y="470">Selected PDF pair</text>
+          <text class="sub" x="304" y="494">Same owner · both indexed</text>
+        </g>
+        <g>
+          <rect class="node" x="592" y="436" width="272" height="80" rx="8"/>
+          <text class="name" x="608" y="470">Comparison Harness</text>
+          <text class="sub" x="608" y="494">MCP tools search and read each PDF</text>
+        </g>
+        <g>
+          <rect class="node" x="944" y="436" width="320" height="80" rx="8"/>
+          <text class="name" x="960" y="470">Validated findings · JSON</text>
+          <text class="sub" x="960" y="494">Source references checked against a local ledger</text>
+        </g>
+        <text class="sub" x="304" y="212">Documents and search</text>
+        <text class="sub" x="304" y="236">Chat stream over SSE</text>
+        <text class="sub" x="304" y="312">AgentChat coordinates</text>
+        <text class="sub" x="304" y="336">every chat turn</text>
+        <line x1="16" y1="408" x2="1264" y2="408" stroke="#bfc0c0"/>
+      </svg>
+    </div>
+    <h2>Document services and storage</h2>
+    <p class="caption">Docker Compose runs the application, data stores and OCR server. The embedding, reranking and language model endpoints run separately on self-hosted infrastructure.</p>
 
     <div class="diagram-container">
       <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="kira-architecture-title kira-architecture-desc">
         <title id="kira-architecture-title">KIRA architecture</title>
-        <desc id="kira-architecture-desc">Architecture of KIRA: a Next.js frontend calls a FastAPI backend, which reads PostgreSQL, MinIO, Qdrant and queues ingestion jobs in Redis for a Celery worker; both call self-hosted embedding, reranker, LLM and OCR servers.</desc>
+        <desc id="kira-architecture-desc">Next.js calls FastAPI, which queries Qdrant, uses PostgreSQL and MinIO, and queues ingestion in Redis. FastAPI uses TEI embeddings, reranking, and the LLM for chat. The Celery worker calls OCR and TEI embeddings and indexes chunks in Qdrant.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
@@ -110,7 +208,7 @@
 <rect x="48" y="322" width="28" height="12" rx="2" fill="transparent" stroke="#5a6580" stroke-opacity="0.5" stroke-width="0.8"/>
 <text x="62" y="331" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
 <text x="110" y="362" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Frontend</text>
-<text x="110" y="378" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Next.js 16 · :3001</text>
+<text x="110" y="378" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Next.js 16 · :3001 dev</text>
 <rect x="260" y="160" width="220" height="400" rx="6" fill="#f5f5f5"/>
 <rect x="260" y="160" width="220" height="400" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
 <rect x="268" y="166" width="28" height="12" rx="2" fill="transparent" stroke="#bf4520" stroke-opacity="0.5" stroke-width="0.8"/>
@@ -206,6 +304,7 @@
 <text x="1056" y="640" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">RETRIEVAL</text>
       </svg>
     </div>
+    <p class="details"><a href="kira-architecture.md">System architecture and detailed RAG flows</a></p>
   </div>
 </body>
 </html>
