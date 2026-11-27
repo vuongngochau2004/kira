@@ -1,8 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import Link from 'next/link'
-import { PanelRight } from 'lucide-react'
+import { LogoMark } from '@/components/common/LogoMark'
+import { ListChecks, PanelRight, PenLine, Lightbulb } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { IconButton } from '@/components/ui/icon-button'
 import { ChatInput } from '@/features/chat/components/ChatInput'
@@ -13,7 +13,6 @@ import { useChatScroll } from '@/features/chat/hooks/use-chat-scroll'
 import { useConversations } from '@/features/chat/hooks/use-conversations'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
 import type { Message } from '@/features/chat/types'
-import { useDocumentList } from '@/features/documents/hooks/use-document-list'
 import { useModKey } from '@/lib/use-mod-key'
 
 const COPIED_FEEDBACK_MS = 1600
@@ -21,7 +20,7 @@ const COPIED_FEEDBACK_MS = 1600
 interface ChatViewProps {
   messages: Message[]
   isLoading: boolean
-  onSendMessage: (content: string) => void
+  onSendMessage: (content: string, documentIds?: string[]) => void
   onStopGenerating?: () => void
   error?: string | null
   activeConversationId?: string | null
@@ -32,23 +31,28 @@ interface ChatViewProps {
   isRetryable?: boolean
 }
 
-function EmptyChat({ children }: { children: React.ReactNode }) {
-  const { data: documents } = useDocumentList()
-  const ready = documents?.filter((doc) => doc.status === 'completed').length ?? 0
+const starters = [
+  { icon: PenLine, label: 'Soạn thảo', draft: 'Giúp tôi soạn một email về ' },
+  { icon: Lightbulb, label: 'Giải thích', draft: 'Giải thích cho tôi về ' },
+  { icon: ListChecks, label: 'Lập kế hoạch', draft: 'Giúp tôi lập kế hoạch cho ' },
+]
+
+function EmptyChat({ children, onDraft }: { children: React.ReactNode; onDraft: (draft: string) => void }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-4 pb-[14vh]">
-      <div className="w-full max-w-[680px] space-y-5">
-        <div className="space-y-1.5">
-          <h2 className="text-[22px] font-semibold tracking-tight">Bạn muốn hỏi gì?</h2>
-          <p className="text-[13px] text-muted-foreground">
-            {ready > 0 ? (
-              <>Có {ready} tài liệu đã sẵn sàng để tra cứu.</>
-            ) : (
-              <><Link href="/documents" className="text-foreground underline underline-offset-2">Tải tài liệu lên</Link> để hỏi về nội dung của bạn.</>
-            )}
-          </p>
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-8 md:pb-[10vh]">
+      <div className="mx-auto my-auto w-full max-w-[720px] space-y-6">
+        <div className="flex flex-col items-center gap-4 text-center">
+          <LogoMark size={42} />
+          <h2 className="text-balance text-[28px] leading-tight font-semibold tracking-tight sm:text-4xl">Kira có thể giúp gì cho bạn?</h2>
         </div>
         {children}
+        <div className="flex flex-wrap justify-center gap-2">
+          {starters.map(({ icon: Icon, label, draft }) => (
+            <button key={label} type="button" onClick={() => onDraft(draft)} className="flex min-h-11 items-center gap-2 rounded-full border px-3.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+              <Icon className="size-4" aria-hidden="true" />{label}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   )
@@ -103,12 +107,12 @@ export function ChatView({
     })
   }, [])
 
-  const submit = useCallback(() => {
-    if (!input.trim() || isLoading) return
-    onSendMessage(input.trim())
+  const submit = useCallback((message: string, documentIds?: string[]) => {
+    if (isLoading) return
+    onSendMessage(message, documentIds)
     setInput('')
     focusInput()
-  }, [focusInput, input, isLoading, onSendMessage])
+  }, [focusInput, isLoading, onSendMessage])
 
   const copyMessage = useCallback(async (message: Message) => {
     try {
@@ -127,6 +131,17 @@ export function ChatView({
     focusInput(true)
   }, [focusInput])
 
+  const errorBanner = error && (
+    <div className="mx-auto w-full max-w-[720px] px-4 pb-2 md:px-6">
+      <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 px-3 py-2 text-[13px] text-destructive">
+        <span>{error}</span>
+        {isRetryable && retryMessage && (
+          <button type="button" onClick={retryMessage} className="shrink-0 font-medium underline underline-offset-2">Thử lại</button>
+        )}
+      </div>
+    </div>
+  )
+
   const composer = (
     <ChatInput
       ref={textareaRef}
@@ -136,7 +151,7 @@ export function ChatView({
       isLoading={isLoading}
       onStop={onStopGenerating}
       autoFocus={empty}
-      placeholder={empty ? 'Nhập câu hỏi…' : 'Hỏi tiếp…'}
+      key={activeConversationId ?? 'new'}
     />
   )
 
@@ -160,11 +175,11 @@ export function ChatView({
       />
 
       {empty ? (
-        <EmptyChat>{composer}</EmptyChat>
+        <EmptyChat onDraft={(draft) => { setInput(draft); focusInput(true) }}>{errorBanner}{composer}</EmptyChat>
       ) : (
         <>
           <div ref={messagesContainerRef} role="log" aria-label="Tin nhắn" aria-live="polite" className="min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto flex max-w-[720px] flex-col gap-7 px-4 py-8 md:px-6">
+            <div className="mx-auto flex max-w-[768px] flex-col gap-7 px-4 py-8 md:px-6">
               {messages.map((message, index) => (
                 <MessageRow
                   key={message.id}
@@ -182,18 +197,9 @@ export function ChatView({
             </div>
           </div>
 
-          {error && (
-            <div className="mx-auto w-full max-w-[720px] px-4 pb-2 md:px-6">
-              <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 px-3 py-2 text-[13px] text-destructive">
-                <span>{error}</span>
-                {isRetryable && retryMessage && (
-                  <button type="button" onClick={retryMessage} className="shrink-0 font-medium underline underline-offset-2">Thử lại</button>
-                )}
-              </div>
-            </div>
-          )}
+          {errorBanner}
 
-          <div className="mx-auto w-full max-w-[720px] px-4 pb-5 md:px-6">{composer}</div>
+          <div className="mx-auto w-full max-w-[768px] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6">{composer}</div>
         </>
       )}
     </div>

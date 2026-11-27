@@ -146,12 +146,14 @@ export const chatAPI = {
   streamMessage: (
     message: string,
     conversationId?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    documentIds?: string[]
   ): AsyncGenerator<SSEChunk, void, unknown> => {
     const client = new SSEClient()
     return client.stream('/api/v1/chat/stream', {
       message,
       conversation_id: conversationId,
+      document_ids: documentIds,
     }, signal)
   },
 }

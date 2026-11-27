@@ -1,7 +1,13 @@
 /** Documents API: upload, list, delete, reprocess, pages, chunks and downloads. */
 import { API_BASE, ApiError, fetchAPI } from '@/lib/api/http'
 
+export interface DocumentFolder {
+  id: string
+  name: string
+}
+
 export interface Document {
+  folder_id?: string | null
   id: string
   filename: string
   file_type: string
@@ -31,9 +37,33 @@ export interface DocumentPage {
 /** Documents API */
 export const documentsAPI = {
   list: async (): Promise<Document[]> => {
-    const data = await fetchAPI<{ documents?: Document[]; items?: Document[] }>('/api/v1/documents/?page_size=100')
-    return data.documents || data.items || []
+    const documents = new Map<string, Document>()
+    let offset = 0
+    let total: number
+    do {
+      const page = await fetchAPI<{ documents: Document[]; total: number }>(
+        `/api/v1/documents?limit=500&offset=${offset}`
+      )
+      const rows = page.documents ?? []
+      for (const doc of rows) documents.set(doc.id, doc)
+      offset += rows.length
+      total = page.total
+      if (!rows.length) break
+    } while (offset < total)
+    return [...documents.values()]
   },
+
+  get: (id: string) => fetchAPI<Document>(`/api/v1/documents/${id}`),
+
+  folders: () => fetchAPI<DocumentFolder[]>('/api/v1/documents/folders'),
+
+  createFolder: (name: string) => fetchAPI<DocumentFolder>('/api/v1/documents/folders', {
+    method: 'POST', body: JSON.stringify({ name }),
+  }),
+
+  move: (documentIds: string[], folderId: string | null) => fetchAPI<void>('/api/v1/documents/folder', {
+    method: 'PATCH', body: JSON.stringify({ document_ids: documentIds, folder_id: folderId }),
+  }),
 
   upload: async (file: File, signal?: AbortSignal): Promise<Document> => {
     const formData = new FormData()

@@ -24,8 +24,10 @@ from kira.deps import (
 )
 from kira.documents.ingestion.parse import SUPPORTED_TYPES
 from kira.documents.schemas import (
+    CreateFolderRequest,
     DocumentConflictError,
     DocumentNotFoundError,
+    MoveDocumentsRequest,
     PageNotAvailableError,
 )
 
@@ -44,6 +46,7 @@ def _serialize_document(doc: Document) -> dict:
     return {
         "id": str(doc.id),
         "filename": doc.filename,
+        "folder_id": doc.folder_id,
         "file_type": doc.file_type,
         "file_size": doc.file_size,
         "status": doc.status,
@@ -211,6 +214,42 @@ async def list_user_documents(
         "limit": limit,
         "offset": offset,
     }
+
+
+@router.get("/folders")
+async def list_folders(
+    current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_session)
+) -> list[dict]:
+    folders = await document_repository(db).list_folders(current_user.id)
+    return [{"id": folder.id, "name": folder.name} for folder in folders]
+
+
+@router.post("/folders", status_code=status.HTTP_201_CREATED)
+async def create_folder(
+    body: CreateFolderRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
+    try:
+        folder = await document_repository(db).create_folder(current_user.id, body.name)
+    except DocumentConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"id": folder.id, "name": folder.name}
+
+
+@router.patch("/folder", status_code=status.HTTP_204_NO_CONTENT)
+async def move_documents(
+    body: MoveDocumentsRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    try:
+        await document_repository(db).move_documents(
+            current_user.id, body.document_ids, body.folder_id
+        )
+    except DocumentNotFoundError as exc:
+        raise _not_found() from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{document_id}")

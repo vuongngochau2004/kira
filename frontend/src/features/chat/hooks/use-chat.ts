@@ -87,7 +87,7 @@ export function useChat() {
   const [error, setError] = useState<string | null>(null)
   const [isCreatingConversation, setIsCreatingConversation] = useState(false)
   /** A first question whose conversation could not be created; "Thử lại" sends it again */
-  const [failedMessage, setFailedMessage] = useState<string | null>(null)
+  const [failedMessage, setFailedMessage] = useState<{ content: string; documentIds?: string[] } | null>(null)
 
   const abortControllerRef = useRef<AbortController | null>(null)
   const stateBuilderRef = useRef<StateBuilder | null>(null)
@@ -123,7 +123,7 @@ export function useChat() {
     ))
   }, [])
 
-  const streamAnswer = useCallback(async (content: string, conversationId: string, userId: string, assistantId: string) => {
+  const streamAnswer = useCallback(async (content: string, conversationId: string, userId: string, assistantId: string, documentIds?: string[]) => {
     const abortController = new AbortController()
     const builder = createStreamingStateBuilder()
     abortControllerRef.current = abortController
@@ -136,7 +136,7 @@ export function useChat() {
 
     try {
       let tokens = 0
-      for await (const { type, data } of chatAPI.streamMessage(content, conversationId, abortController.signal)) {
+      for await (const { type, data } of chatAPI.streamMessage(content, conversationId, abortController.signal, documentIds)) {
         if (abortController.signal.aborted || abortControllerRef.current !== abortController) break
         if (type === 'error') {
           const message = streamErrorMessage(data)
@@ -226,7 +226,7 @@ export function useChat() {
     resetSources()
   }, [activeConversationId, mounted, isAuthenticated, cleanup, resetSources])
 
-  const sendFirstQuestion = useCallback(async (content: string) => {
+  const sendFirstQuestion = useCallback(async (content: string, documentIds?: string[]) => {
     const [user, assistant] = newTurn(content, true)
     assistantMsgIdRef.current = assistant.id
     firstQuestionPendingRef.current = true
@@ -244,34 +244,34 @@ export function useChat() {
       setIsCreatingConversation(false)
       if (!firstQuestionPendingRef.current) return // stopped while the conversation was being created
       firstQuestionPendingRef.current = false
-      await streamAnswer(content, id, user.id, assistant.id)
+      await streamAnswer(content, id, user.id, assistant.id, documentIds)
     } catch (err: unknown) {
       firstQuestionPendingRef.current = false
       setError(errorMessage(err, 'Failed to create conversation. Please try again.'))
-      setFailedMessage(content)
+      setFailedMessage({ content, documentIds })
       setIsCreatingConversation(false)
       setMessages((prev) => prev.filter((msg) => msg.id !== user.id && msg.id !== assistant.id))
       setIsLoading(false)
     }
   }, [setActiveConversation, streamAnswer])
 
-  const sendMessage = useCallback(async (raw: string) => {
+  const sendMessage = useCallback(async (raw: string, documentIds?: string[]) => {
     const content = raw.trim()
     if (!content || isLoading || isCreatingConversation) return
     setError(null)
     setFailedMessage(null)
     if (!activeConversationId) {
-      await sendFirstQuestion(content)
+      await sendFirstQuestion(content, documentIds)
       return
     }
     cleanup()
     const [user, assistant] = newTurn(content, false)
     setMessages((prev) => [...prev, user, assistant])
-    await streamAnswer(content, activeConversationId, user.id, assistant.id)
+    await streamAnswer(content, activeConversationId, user.id, assistant.id, documentIds)
   }, [activeConversationId, cleanup, isCreatingConversation, isLoading, sendFirstQuestion, streamAnswer])
 
   const retryMessage = useCallback(() => {
-    if (failedMessage) sendMessage(failedMessage)
+    if (failedMessage) sendMessage(failedMessage.content, failedMessage.documentIds)
   }, [failedMessage, sendMessage])
 
   const stopGenerating = useCallback(() => {

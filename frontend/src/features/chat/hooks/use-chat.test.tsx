@@ -138,7 +138,7 @@ describe('useChat first conversation', () => {
 
     await act(async () => { result.current.retryMessage() })
     await waitFor(() => expect(result.current.messages.some((message) => message.content === 'OK')).toBe(true))
-    expect(chatAPI.streamMessage).toHaveBeenCalledWith('Question', 'conversation-1', expect.anything())
+    expect(chatAPI.streamMessage).toHaveBeenCalledWith('Question', 'conversation-1', expect.anything(), undefined)
     expect(result.current.isRetryable).toBe(false)
   })
 })

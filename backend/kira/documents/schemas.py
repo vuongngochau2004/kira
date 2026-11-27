@@ -1,6 +1,10 @@
 """Errors and results of document operations."""
 
 from dataclasses import dataclass, field
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import BaseModel, Field, StringConstraints
 
 from kira.documents.ingestion.model import Block
 
@@ -47,3 +51,12 @@ class CleanupReport:
     """External data that could not be removed, by target (``qdrant``, ``minio``, ``minio-model``)."""
 
     errors: dict[str, str] = field(default_factory=dict)
+
+
+class CreateFolderRequest(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class MoveDocumentsRequest(BaseModel):
+    document_ids: set[UUID] = Field(min_length=1, max_length=500)
+    folder_id: UUID | None

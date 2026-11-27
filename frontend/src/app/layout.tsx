@@ -9,7 +9,7 @@ const mono = JetBrains_Mono({ subsets: ["latin", "vietnamese"], variable: "--fon
 
 export const metadata: Metadata = {
   title: "KIRA",
-  description: "On-prem question answering over internal documents, with page-level citations",
+  description: "Trợ lý AI cho công việc, trò chuyện và tra cứu tài liệu.",
 }
 
 export default function RootLayout({

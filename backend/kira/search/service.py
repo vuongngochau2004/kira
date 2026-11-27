@@ -58,7 +58,13 @@ class SearchDocuments:
         self.rerank_top = rerank_top
 
     async def execute(
-        self, query: str, user_id: UUID, limit: int = 8, *, document_id: UUID | None = None
+        self,
+        query: str,
+        user_id: UUID,
+        limit: int = 8,
+        *,
+        document_id: UUID | None = None,
+        document_ids: tuple[UUID, ...] = (),
     ) -> list[SearchHit]:
         query = normalize_text(query)
         if not query:
@@ -69,6 +75,7 @@ class SearchDocuments:
             sparse=encode_query(query),
             user_id=user_id,
             document_id=document_id,
+            document_ids=document_ids,
             limit=self.rerank_top,
             prefetch_limit=self.candidates,
         )

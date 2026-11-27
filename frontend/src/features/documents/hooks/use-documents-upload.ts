@@ -1,154 +1,90 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/features/auth/store'
 import { documentsAPI, type Document } from '@/features/documents/api'
-import { fileExtension } from '@/features/documents/file-types'
-import { DOCUMENTS_KEY } from '@/features/documents/hooks/use-document-list'
+import { uploadProblem } from '@/features/documents/file-types'
+import { documentKey } from '@/features/documents/hooks/use-document-list'
+import { isBusy, processingLabel } from '@/features/documents/status'
 
-/** A file still being sent to the server (it has no document row yet). */
-export interface ActiveUpload {
+interface Attachment {
+  key: number
   filename: string
-  file_size: number
-  file_type: string
-  started_at: number
+  document?: Document
+  error?: string
 }
 
-const POLL_INTERVAL_MS = 4000
-
-function without<T>(record: Record<string, T>, key: string): Record<string, T> {
-  const next = { ...record }
-  delete next[key]
-  return next
-}
-
-/** The user's documents, uploads in flight, and the actions on them. Polls while anything is processing. */
 export function useDocumentsUpload() {
-  const { isAuthenticated } = useAuthStore()
-  const [mounted, setMounted] = useState(false)
-  const [documents, setDocuments] = useState<Document[]>([])
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [activeUploads, setActiveUploads] = useState<Record<string, ActiveUpload>>({})
-  const uploadControllers = useRef<Record<string, AbortController>>({})
-  const queryClient = useQueryClient()
+  const [files, setFiles] = useState<Attachment[]>([])
+  const [notice, setNotice] = useState('')
+  const sequence = useRef(0)
+  const controllers = useRef(new Map<number, AbortController>())
+  const owner = useAuthStore((state) => state.user?.id)
+  const cache = useQueryClient()
+  const uploaded = files.flatMap((file) => file.document ?? [])
+  const statuses = useQueries({
+    queries: uploaded.map((doc) => ({
+      queryKey: ['document-status', owner, doc.id],
+      queryFn: () => documentsAPI.get(doc.id),
+      initialData: doc,
+      enabled: isBusy(doc),
+      staleTime: 0,
+      refetchInterval: (query: { state: { data?: Document } }) => query.state.data && isBusy(query.state.data) ? 4000 : false,
+    })),
+  })
+  const statusById = new Map(uploaded.map((doc, index) => [doc.id, statuses[index]]))
 
-  useEffect(() => setMounted(true), [])
 
-  // The sidebar count and the command palette read the shared list (after the first load, so they
-  // never flash an empty list).
-  const loadedRef = useRef(false)
-  useEffect(() => {
-    if (loadedRef.current) queryClient.setQueryData(DOCUMENTS_KEY, documents)
-  }, [documents, queryClient])
+  function patch(key: number, change: Partial<Attachment>) {
+    setFiles((current) => current.map((file) => file.key === key ? { ...file, ...change } : file))
+  }
 
-  const loadDocuments = useCallback(async () => {
-    setIsLoading(true)
-    setError(null)
-    try {
-      setDocuments((await documentsAPI.list()) || [])
-      loadedRef.current = true
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải danh sách tài liệu')
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (mounted && isAuthenticated) loadDocuments()
-    else setDocuments([])
-  }, [mounted, isAuthenticated, loadDocuments])
-
-  const uploading = Object.keys(activeUploads).length > 0
-  const processing = documents.some((doc) => doc.status === 'uploading' || doc.status === 'processing')
-  useEffect(() => {
-    if (!mounted || !isAuthenticated || (!processing && !uploading)) return
-    const interval = setInterval(loadDocuments, POLL_INTERVAL_MS)
-    return () => clearInterval(interval)
-  }, [mounted, isAuthenticated, processing, uploading, loadDocuments])
-
-  const forgetUpload = useCallback((filename: string) => {
-    delete uploadControllers.current[filename]
-    setActiveUploads((prev) => without(prev, filename))
-  }, [])
-
-  const uploadDocument = useCallback(async (file: File): Promise<Document> => {
-    if (uploadControllers.current[file.name]) {
-      const message = `Tệp ${file.name} đang được tải lên. Vui lòng đợi hoàn tất.`
-      setError(message)
-      throw new Error(message)
-    }
-    setError(null)
+  async function upload(file: File) {
+    const key = ++sequence.current
+    const error = uploadProblem(file) ?? undefined
+    setFiles((current) => [...current, { key, filename: file.name, error }])
+    if (error) return
     const controller = new AbortController()
-    uploadControllers.current[file.name] = controller
-    setActiveUploads((prev) => ({
-      ...prev,
-      [file.name]: {
-        filename: file.name,
-        file_size: file.size,
-        file_type: fileExtension(file.name) || 'file',
-        started_at: Date.now(),
-      },
-    }))
-
+    controllers.current.set(key, controller)
     try {
-      const doc = await documentsAPI.upload(file, controller.signal)
-      setDocuments((prev) => [doc, ...prev])
-      return doc
+      const document = await documentsAPI.upload(file, controller.signal)
+      patch(key, { document })
+      cache.setQueryData<Document[]>(documentKey(owner), (old) =>
+        old ? [document, ...old.filter((doc) => doc.id !== document.id)] : old
+      )
     } catch (err) {
-      if (!(err instanceof Error && err.name === 'AbortError')) {
-        setError(err instanceof Error ? err.message : `Không thể tải lên ${file.name}`)
-      }
-      throw err
+      if (!controller.signal.aborted) patch(key, { error: err instanceof Error ? err.message : 'Tải tệp thất bại.' })
     } finally {
-      forgetUpload(file.name)
+      controllers.current.delete(key)
+      void cache.invalidateQueries({ queryKey: documentKey(owner) })
     }
-  }, [forgetUpload])
+  }
 
-  const cancelUpload = useCallback((filename: string) => {
-    uploadControllers.current[filename]?.abort()
-    forgetUpload(filename)
-  }, [forgetUpload])
-
-  const deleteDocument = useCallback(async (id: string) => {
-    setError(null)
-    try {
-      await documentsAPI.delete(id)
-      setDocuments((prev) => prev.filter((doc) => doc.id !== id))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể xoá tài liệu')
-      throw err
-    }
-  }, [])
-
-  const cancelDocument = useCallback(async (id: string) => {
-    setError(null)
-    try {
-      await documentsAPI.cancel(id)
-      setDocuments((prev) => prev.map((doc) => (doc.id === id
-        ? { ...doc, status: 'cancelled', error_message: 'Processing cancelled by user', updated_at: new Date().toISOString() }
-        : doc
-      )))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể dừng xử lý tài liệu')
-      throw err
-    }
-  }, [])
-
-  const isUploading = useCallback((filename: string) => filename in activeUploads, [activeUploads])
+  const attachments = files.map((file) => {
+    const status = file.document && statusById.get(file.document.id)
+    const doc = status?.data ?? file.document
+    const error = file.error || status?.error?.message || (doc?.status === 'failed' ? doc.error_message || 'Xử lý thất bại' : undefined)
+    const ready = doc?.status === 'completed'
+    const label = error || (ready ? 'Sẵn sàng' : doc?.status === 'cancelled' ? 'Đã dừng' : doc ? processingLabel(doc) : 'Đang tải lên')
+    return { ...file, id: doc?.id, label, ready, error }
+  })
 
   return {
-    documents,
-    isLoading,
-    error,
-    uploadDocument,
-    cancelUpload,
-    cancelDocument,
-    deleteDocument,
-    isUploading,
-    refetch: loadDocuments,
-    activeUploads,
+    attachments, notice,
+    add(filesToAdd: File[]) {
+      if (files.length + filesToAdd.length > 10) {
+        setNotice('Mỗi tin nhắn đính kèm tối đa 10 tệp.')
+        return
+      }
+      setNotice('')
+      filesToAdd.forEach((file) => void upload(file))
+    },
+    remove(key: number) {
+      controllers.current.get(key)?.abort()
+      setFiles((current) => current.filter((file) => file.key !== key))
+      setNotice('')
+    },
+    clear() { setFiles([]); setNotice('') },
   }
 }

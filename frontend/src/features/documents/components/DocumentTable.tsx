@@ -1,13 +1,11 @@
 'use client'
 
 import { useState } from 'react'
-import { X } from 'lucide-react'
-import { IconButton } from '@/components/ui/icon-button'
+import { FileText, Folder } from 'lucide-react'
 import type { Document } from '@/features/documents/api'
 import { DocumentActions, type DocumentActionHandlers } from '@/features/documents/components/DocumentActions'
 import { DocumentPagesDetail } from '@/features/documents/components/DocumentPagesDetail'
 import { formatFileSize, parseDocumentTime } from '@/features/documents/file-types'
-import type { ActiveUpload } from '@/features/documents/hooks/use-documents-upload'
 import { documentNote, statusView, type StatusTone } from '@/features/documents/status'
 import { formatElapsed, relativeTime } from '@/lib/format-time'
 import { cn } from '@/lib/utils'
@@ -33,7 +31,7 @@ function Status({ tone, label, elapsedSeconds }: { tone: StatusTone; label: stri
         {elapsedSeconds !== null && <span className="font-mono text-[11px] text-muted-foreground">{formatElapsed(elapsedSeconds)}</span>}
       </div>
       {tone === 'busy' && (
-        <div aria-hidden="true" className="h-0.5 w-28 overflow-hidden rounded-full bg-accent">
+        <div aria-hidden="true" className="h-0.5 w-full max-w-28 overflow-hidden rounded-full bg-accent">
           <div className="h-full w-1/3 animate-[kira-progress_1.4s_ease-in-out_infinite] rounded-full bg-foreground/60" />
         </div>
       )}
@@ -43,22 +41,31 @@ function Status({ tone, label, elapsedSeconds }: { tone: StatusTone; label: stri
 
 interface DocumentTableProps extends Omit<DocumentActionHandlers, 'onTogglePages'> {
   documents: Document[]
-  uploads: ActiveUpload[]
+  folderNames?: Map<string, string>
+  selected: string[]
+  onSelect: (ids: string[]) => void
   now: number
-  onCancelUpload: (filename: string) => void
 }
 
 /** Every document with its state; actions live in the ⋯ menu of each row. */
-export function DocumentTable({ documents, uploads, now, onCancelUpload, ...handlers }: DocumentTableProps) {
+export function DocumentTable({ documents, folderNames, selected, onSelect, now, ...handlers }: DocumentTableProps) {
   const [pagesOf, setPagesOf] = useState<string | null>(null)
 
+  const allSelected = documents.length > 0 && documents.every((doc) => selected.includes(doc.id))
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse md:min-w-[720px] text-[13px]">
+      <table className="w-full border-collapse md:min-w-[660px] text-[13px]">
         <thead>
           <tr className="text-left text-[12px] text-muted-foreground">
+            <th scope="col" className="w-11 border-b text-center">
+              <label className="inline-flex size-11 cursor-pointer items-center justify-center">
+                <input type="checkbox" aria-label="Chọn tất cả tệp trên trang" checked={allSelected}
+                  ref={(el) => { if (el) el.indeterminate = selected.length > 0 && !allSelected }}
+                  onChange={() => onSelect(allSelected ? [] : documents.map((doc) => doc.id))} />
+              </label>
+            </th>
             <th scope="col" className="border-b px-3 pb-2 font-medium">Tên</th>
-            <th scope="col" className="w-36 border-b md:w-52 px-3 pb-2 font-medium">Trạng thái</th>
+            <th scope="col" className="w-24 border-b md:w-44 px-3 pb-2 font-medium">Trạng thái</th>
             <th scope="col" className={`${WIDE} w-16 border-b px-3 pb-2 text-right font-medium`}>Trang</th>
             <th scope="col" className={`${WIDE} w-16 border-b px-3 pb-2 text-right font-medium`}>Đoạn</th>
             <th scope="col" className={`${WIDE} w-28 border-b px-3 pb-2 font-medium`}>Cập nhật</th>
@@ -66,40 +73,31 @@ export function DocumentTable({ documents, uploads, now, onCancelUpload, ...hand
           </tr>
         </thead>
         <tbody>
-          {uploads.map((upload) => (
-            <tr key={`upload-${upload.filename}`}>
-              <td className={CELL}>
-                <div className="font-medium">{upload.filename}</div>
-                <div className="text-[12px] text-muted-foreground">{formatFileSize(upload.file_size)}</div>
-              </td>
-              <td className={CELL}>
-                <Status tone="busy" label="Đang tải lên" elapsedSeconds={(now - upload.started_at) / 1000} />
-              </td>
-              <td className={NUMBER}>—</td>
-              <td className={NUMBER}>—</td>
-              <td className={`${CELL} ${WIDE} text-muted-foreground`}>vừa xong</td>
-              <td className={`${CELL} py-2`}>
-                <IconButton label={`Dừng tải ${upload.filename}`} onClick={() => onCancelUpload(upload.filename)}>
-                  <X aria-hidden="true" />
-                </IconButton>
-              </td>
-            </tr>
-          ))}
           {documents.map((doc) => {
             const status = statusView(doc, undefined, now)
             const note = documentNote(doc)
+            const folderName = doc.folder_id ? folderNames?.get(doc.folder_id) : undefined
             const updated = parseDocumentTime(doc.updated_at || doc.created_at)
             const showPages = pagesOf === doc.id
             return [
               <tr key={doc.id} className="group hover:bg-accent/30">
+                <td className="border-b text-center">
+                  <label className="inline-flex size-11 cursor-pointer items-center justify-center">
+                    <input aria-label={`Chọn ${doc.filename}`} type="checkbox" checked={selected.includes(doc.id)}
+                      onChange={(event) => onSelect(event.target.checked ? [...selected, doc.id] : selected.filter((id) => id !== doc.id))} />
+                  </label>
+                </td>
                 <td className={CELL}>
-                  {doc.status === 'completed' ? (
-                    <button type="button" onClick={() => handlers.onOpen(doc)} className="text-left font-medium hover:underline focus-visible:underline focus-visible:outline-none">
-                      {doc.filename}
+                  {doc.status !== 'cancelled' ? (
+                    <button type="button" onClick={() => handlers.onOpen(doc)} className="flex items-center gap-2 text-left font-medium [overflow-wrap:anywhere] hover:underline focus-visible:underline focus-visible:outline-none">
+                      <FileText className="hidden size-4 shrink-0 text-muted-foreground sm:block" aria-hidden="true" />{doc.filename}
                     </button>
                   ) : (
                     <span className="font-medium">{doc.filename}</span>
                   )}
+                  {folderName && <span className="flex items-center gap-1 break-all text-xs text-muted-foreground">
+                    <Folder className="size-3 shrink-0" aria-hidden="true" /><span className="sr-only">Thư mục </span>{folderName}
+                  </span>}
                   <div className={cn('text-[12px]', note?.error ? 'text-destructive' : 'text-muted-foreground')}>
                     {note ? note.text : formatFileSize(doc.file_size)}
                   </div>
@@ -119,7 +117,7 @@ export function DocumentTable({ documents, uploads, now, onCancelUpload, ...hand
               </tr>,
               showPages && (
                 <tr key={`${doc.id}-pages`}>
-                  <td colSpan={6} className="border-b bg-card px-3 py-3 text-[12px]">
+                  <td colSpan={7} className="border-b bg-card px-3 py-3 text-[12px]">
                     <DocumentPagesDetail documentId={doc.id} />
                   </td>
                 </tr>

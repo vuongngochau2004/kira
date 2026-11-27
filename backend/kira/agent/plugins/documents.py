@@ -13,7 +13,9 @@ class DocumentQuestion(BaseModel):
 
 def create(services: Services) -> Plugin:
     async def answer(args: DocumentQuestion, context: TurnContext) -> Part:
-        async for event in services.answer.stream(args.query, context.user_id, context.history):
+        async for event in services.answer.stream(
+            args.query, context.user_id, context.history, document_ids=context.document_ids
+        ):
             if event.kind == "final":
                 data = event.data
                 return Part(

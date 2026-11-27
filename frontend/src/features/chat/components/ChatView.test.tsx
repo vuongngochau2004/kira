@@ -67,3 +67,36 @@ describe('ChatView sources', () => {
     expect(useSourcesStore.getState().sources).toHaveLength(0)
   })
 })
+
+it('sends a question with the uploaded document IDs only after processing finishes', async () => {
+  const { documentsAPI } = await import('@/features/documents/api')
+  const { useAuthStore } = await import('@/features/auth/store')
+  useAuthStore.setState({ user: { id: 'owner', email: 'owner@example.test', role: 'user' } })
+  const doc = {
+    id: 'report-id', filename: 'report.pdf', file_type: 'pdf', file_size: 8,
+    status: 'processing', created_at: '2026-11-27',
+  }
+  let finish: () => void = () => {}
+  const processing = new Promise<void>((resolve) => { finish = resolve })
+  vi.spyOn(documentsAPI, 'get').mockImplementation(async () => {
+    await processing
+    return { ...doc, status: 'completed' }
+  })
+  vi.spyOn(documentsAPI, 'upload').mockResolvedValue(doc)
+  try {
+    const send = vi.fn()
+    render(<QueryWrapper><ChatView messages={[]} isLoading={false} onSendMessage={send} /></QueryWrapper>)
+    fireEvent.change(screen.getByLabelText('Chọn tệp đính kèm'), { target: { files: [new File(['test'], doc.filename)] } })
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Tóm tắt báo cáo' } })
+    await screen.findByText('Đang xử lý')
+    const submit = screen.getByRole('button', { name: 'Gửi câu hỏi' })
+    expect(submit).toBeDisabled()
+    finish()
+    await screen.findByText('Sẵn sàng')
+    fireEvent.click(submit)
+    expect(send).toHaveBeenCalledWith('Tóm tắt báo cáo\n\nTệp đính kèm: report.pdf', ['report-id'])
+  } finally {
+    useAuthStore.setState({ user: null })
+    vi.restoreAllMocks()
+  }
+})

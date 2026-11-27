@@ -3,15 +3,16 @@
 import { useQuery } from '@tanstack/react-query'
 import { useAuthStore } from '@/features/auth/store'
 import { documentsAPI } from '@/features/documents/api'
+import { isBusy } from '@/features/documents/status'
 
-export const DOCUMENTS_KEY = ['documents'] as const
+export const documentKey = (owner?: string) => ['documents', owner] as const
 
-/** The user's documents for counts and search; the documents page keeps it fresh while it polls. */
-export function useDocumentList() {
-  const { isAuthenticated } = useAuthStore()
+export function useDocumentList(poll = false) {
+  const owner = useAuthStore((state) => state.user?.id)
   return useQuery({
-    queryKey: DOCUMENTS_KEY,
-    queryFn: () => documentsAPI.list(),
-    enabled: isAuthenticated,
+    queryKey: documentKey(owner),
+    queryFn: documentsAPI.list,
+    enabled: Boolean(owner),
+    refetchInterval: (query) => poll && query.state.data?.some(isBusy) ? 4000 : false,
   })
 }

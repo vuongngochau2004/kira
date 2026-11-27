@@ -109,14 +109,18 @@ class AgentChat:
         role: str = "user",
         conversation_id: UUID | None = None,
         max_calls: int = 8,
+        document_ids: tuple[UUID, ...] = (),
     ):
+        self.document_ids = document_ids
         self.registry, self.runtime = registry, runtime
         self.role, self.conversation_id, self.max_calls = role, conversation_id, max_calls
 
     async def stream(
         self, question: str, user_id: UUID, history: list[dict[str, str]]
     ) -> AsyncGenerator[AnswerEvent, None]:
-        context = TurnContext(user_id, self.conversation_id, self.role, history, datetime.now(UTC))
+        context = TurnContext(
+            user_id, self.conversation_id, self.role, history, datetime.now(UTC), self.document_ids
+        )
         progress: asyncio.Queue[AnswerEvent | None] = asyncio.Queue()
         tools = TurnTools(self.registry, context, self.max_calls, progress)
         results = tools.results

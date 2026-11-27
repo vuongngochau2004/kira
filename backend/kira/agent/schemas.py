@@ -15,6 +15,7 @@ class TurnContext:
     role: str
     history: list[dict[str, str]]
     now: datetime
+    document_ids: tuple[UUID, ...] = ()
 
 
 class ActionPreview(BaseModel):

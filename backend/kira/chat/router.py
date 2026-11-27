@@ -27,7 +27,7 @@ from kira.constants import (
 )
 from kira.db.models import User
 from kira.db.session import get_session
-from kira.deps import agent_registry, chat_service
+from kira.deps import agent_registry, chat_service, document_repository
 
 router = APIRouter()
 limit_chat_request = limit_user_requests("chat", maximum=60, window_seconds=60)
@@ -52,13 +52,17 @@ async def chat_stream(
             )
         conversation_id = conversation.id
 
+    document_ids = tuple(dict.fromkeys(request.document_ids))
+    if document_ids and not await document_repository(db).all_ready(current_user.id, document_ids):
+        raise HTTPException(status_code=409, detail="Tệp đính kèm chưa sẵn sàng hoặc đã bị xoá.")
+
     return StreamingResponse(
         stream_chat_events(
             request.message,
             current_user.id,
             conversation_id,
             db,
-            chat_service(current_user.role, conversation_id),
+            chat_service(current_user.role, conversation_id, document_ids),
         ),
         media_type="text/event-stream",
         headers={

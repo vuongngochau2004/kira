@@ -27,7 +27,14 @@ class FakeSearch:
     def __init__(self, hits: list[SearchHit]) -> None:
         self.hits, self.queries = hits, []
 
-    async def execute(self, query: str, user_id: uuid.UUID, limit: int = 8) -> list[SearchHit]:
+    async def execute(
+        self,
+        query: str,
+        user_id: uuid.UUID,
+        limit: int = 8,
+        *,
+        document_ids: tuple[uuid.UUID, ...] = (),
+    ) -> list[SearchHit]:
         self.queries.append((query, user_id, limit))
         return self.hits
 

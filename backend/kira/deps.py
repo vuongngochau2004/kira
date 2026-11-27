@@ -181,7 +181,14 @@ def agent_registry() -> Registry:
     return Registry.load(settings.agent_plugins, Services(settings, answer_service()))
 
 
-def chat_service(role: str, conversation_id: UUID | None) -> AgentChat:
+def chat_service(
+    role: str, conversation_id: UUID | None, document_ids: tuple[UUID, ...] = ()
+) -> AgentChat:
     return AgentChat(
-        agent_registry(), Runtime(settings), role, conversation_id, settings.agent_max_tool_calls
+        agent_registry(),
+        Runtime(settings),
+        role,
+        conversation_id,
+        settings.agent_max_tool_calls,
+        document_ids,
     )
