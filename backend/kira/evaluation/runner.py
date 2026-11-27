@@ -5,7 +5,9 @@ import time
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from kira.agent.service import AgentChat
 from kira.chat.answer import AnswerQuestion
+from kira.core.request_trace import request_trace
 from kira.evaluation.golden import Evidence, GoldenQuestion
 from kira.evaluation.judge import AnswerJudge, Verdict
 from kira.search.schemas import SearchHit
@@ -28,12 +30,20 @@ class QuestionResult:
     verdict: Verdict | None = None
     first_token_seconds: float | None = None
     total_seconds: float | None = None
+    document_workflow_missing: bool | None = None
     error: str | None = None
+    failure_stage: str | None = None
+    trace: dict = field(default_factory=dict)
 
     @property
     def refused(self) -> bool:
         """No citation: the answer is "not found" or is not grounded in any source."""
         return not self.citations
+
+    @property
+    def not_found(self) -> bool:
+        """An agent must actually consult the library to report missing document evidence."""
+        return self.refused and self.document_workflow_missing is not False
 
     @property
     def recall(self) -> float | None:
@@ -67,29 +77,53 @@ def score(question: GoldenQuestion, result: QuestionResult) -> None:
 
 
 class EvalRunner:
-    def __init__(self, answer: AnswerQuestion, judge: AnswerJudge | None):
+    def __init__(self, answer: AnswerQuestion | AgentChat, judge: AnswerJudge | None):
         self.answer = answer
         self.judge = judge
 
     async def run(self, question: GoldenQuestion, user_id: UUID) -> QuestionResult:
         result = QuestionResult(question.id, question.kind, question.answerable)
-        started = time.perf_counter()
+        stage = "starting"
         try:
-            async for event in self.answer.stream(question.question, user_id, question.history):
-                if event.kind == "token" and result.first_token_seconds is None:
-                    result.first_token_seconds = time.perf_counter() - started
-                elif event.kind == "final":
-                    result.answer = event.data["answer"]
-                    result.citations = event.data["citations"]
-                    result.search_query = event.data["metadata"]["search_query"]
-                    result.sources = [_source(hit) for hit in event.data["sources"]]
-            result.total_seconds = time.perf_counter() - started
+            with request_trace(capture_usage=True) as trace:
+                try:
+                    stream = self.answer.stream(question.question, user_id, question.history)
+                    async for event in stream:
+                        if event.kind == "status":
+                            stage = event.data["stage"]
+                        elif event.kind == "token" and result.first_token_seconds is None:
+                            result.first_token_seconds = time.perf_counter() - trace.started
+                        elif event.kind == "final":
+                            result.answer = event.data["answer"]
+                            result.citations = event.data["citations"]
+                            metadata = event.data["metadata"]
+                            result.search_query = metadata.get("search_query", "")
+                            if "parts" in metadata:
+                                result.document_workflow_missing = any(
+                                    p["plugin"] == "documents" and p["status"] == "missing"
+                                    for p in metadata["parts"]
+                                )
+                            result.sources = [_source(hit) for hit in event.data["sources"]]
+                finally:
+                    result.total_seconds = time.perf_counter() - trace.started
+                    result.trace = {
+                        "model_calls": trace.model_calls,
+                        "search_calls": trace.search_calls,
+                        "input_tokens": trace.input_tokens,
+                        "output_tokens": trace.output_tokens,
+                        "first_token_ms": trace.first_model_token_ms,
+                    }
+            if isinstance(self.answer, AgentChat):
+                result.trace["routing"] = self.answer.runtime.last_trace.copy()
+            stage = "scoring"
             score(question, result)
             if self.judge and question.answer:
+                stage = "judge"
                 result.verdict = await self.judge.grade(
                     question.question, question.answer, result.answer
                 )
         except Exception as exc:
             logger.exception("Question %s failed", question.id)
             result.error = f"{type(exc).__name__}: {exc}"
+            result.failure_stage = stage
         return result

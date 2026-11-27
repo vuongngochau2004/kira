@@ -42,19 +42,23 @@ interface SourcesState {
   conversationId: string | null
   isOpen: boolean
   activeSourceId: string | null
-  setSources: (rawSources: RawSourceItem[]) => void
+  openSource: (rawSources: RawSourceItem[], index: number) => void
   replaceForConversation: (conversationId: string | null, rawSources: RawSourceItem[]) => void
   setIsOpen: (isOpen: boolean) => void
   toggleOpen: () => void
-  setActiveSourceId: (id: string | null) => void
   reset: () => void
 }
 
 function mapSources(rawSources: RawSourceItem[] | null | undefined): SourceItem[] {
+  const seenChunks = new Set<string>()
   return (rawSources ?? []).map((source, index) => {
     const title = source.title || source.filename || source.source || 'Tài liệu'
+    const chunk = source.chunk_id || source.id || `${source.document_id || title}-source-${index}`
+    // A chunk can appear in more than one independently cited answer part.
+    const id = seenChunks.has(chunk) ? `${chunk}#${index}` : chunk
+    seenChunks.add(chunk)
     return {
-      id: source.chunk_id || source.id || `${source.document_id || title}-source-${index}`,
+      id,
       number: source.number,
       title,
       snippet: source.snippet || source.content || '',
@@ -76,13 +80,10 @@ export const useSourcesStore = create<SourcesState>((set) => ({
   isOpen: false,
   activeSourceId: null,
 
-  setSources: (rawSources) =>
-    set((state) => {
-      const sources = mapSources(rawSources)
-      const activeSourceId = sources.some((source) => source.id === state.activeSourceId) ? state.activeSourceId : null
-      if (sameSources(state.sources, sources) && state.activeSourceId === activeSourceId) return state
-      return { sources, activeSourceId }
-    }),
+  openSource: (rawSources, index) => {
+    const sources = mapSources(rawSources)
+    set({ sources, activeSourceId: sources[index]?.id ?? null, isOpen: true })
+  },
 
   replaceForConversation: (conversationId, rawSources) =>
     set((state) => {
@@ -98,8 +99,6 @@ export const useSourcesStore = create<SourcesState>((set) => ({
   setIsOpen: (isOpen) => set({ isOpen }),
 
   toggleOpen: () => set((state) => ({ isOpen: !state.isOpen })),
-
-  setActiveSourceId: (activeSourceId) => set({ activeSourceId }),
 
   reset: () =>
     set((state) => {

@@ -59,7 +59,7 @@ def summarize(results: list[QuestionResult]) -> list[Metric]:
         Metric("Answer correct or partly correct (LLM judge)",
                _ratio(sum(r.verdict != "wrong" for r in judged), len(judged)), 0.85),
         Metric("Correct \"not found\" on unanswerable questions",
-               _ratio(sum(r.refused for r in unanswerable), len(unanswerable)), 0.90),
+               _ratio(sum(r.not_found for r in unanswerable), len(unanswerable)), 0.90),
         Metric("Refused although answerable",
                _ratio(sum(r.refused for r in answerable), len(answerable)), None, False),
         Metric("Time to first token, p95", percentile(first_tokens, 95), 3.0, False, "s"),

@@ -68,6 +68,19 @@ jobs:
         run: |
           pytest -m "not integration"
 
+      - name: Exercise the bundled Harness SDK and MCP profiles
+        env:
+          APP_ENV: test
+          JWT_SECRET_KEY: ci-test-secret-key-32-characters-minimum
+        run: |
+          pytest -q tests/integration/test_agent_harness.py tests/integration/test_comparison_harness.py
+
+      - name: Verify Harness in the shared API and worker image
+        run: |
+          docker build -t kira-backend:ci .
+          docker run --rm -e APP_ENV=test -e JWT_SECRET_KEY=ci-test-secret-key-32-characters-minimum kira-backend:ci \
+            python -c 'import mcp, deepseek_harness; from kira.deps import agent_registry; assert "documents" in agent_registry().authorized("user")'
+
   ocr-qa:
     name: OCR Server QA & Tests
     runs-on: ubuntu-latest

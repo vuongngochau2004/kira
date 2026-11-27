@@ -2,16 +2,17 @@
  * StreamingStateBuilder - accumulate the SSE events of one chat turn.
  *
  * Event order (backend `chat/sse.py`):
- *   status {stage: searching|generating} -> token {text}* -> citations {citations} -> done
+ *   status updates -> token {text}*, optional versioned parts, citations -> done
  *   or error {message} instead of citations/done.
  * The turn is saved on the server only when `done` arrives.
  */
 
 import type { CitationBox } from '@/features/chat/stores/sources-store'
+import { readAnswerParts, type AnswerPart } from '@/features/chat/answer-parts'
 
 // ==================== Types ====================
 
-export type StreamingState = 'connecting' | 'retrieving' | 'generating' | 'complete' | 'stopped' | 'error'
+export type StreamingState = 'connecting' | 'retrieving' | 'tool' | 'generating' | 'complete' | 'stopped' | 'error'
 
 export interface SourceChunk {
   [key: string]: unknown
@@ -28,6 +29,8 @@ export interface SourceChunk {
 interface MessageState {
   status: StreamingState
   content: string
+  toolLabel?: string
+  parts?: AnswerPart[]
   /** True once `done` confirmed the answer was saved */
   finalized: boolean
   sources: SourceChunk[]
@@ -69,6 +72,7 @@ interface NormalizedCitationItem extends SourceChunk {
 
 interface StatusChunkData {
   stage?: string
+  label?: unknown
 }
 
 interface TokenChunkData {
@@ -96,12 +100,24 @@ const INITIAL_STATE: MessageState = {
 
 class StreamingStateBuilder {
   private state: MessageState = { ...INITIAL_STATE, timestamp: Date.now() }
+  private partSnapshot?: { version?: unknown; parts?: unknown }
 
   processChunk(type: string, data: unknown): void {
+    if (this.state.finalized || this.state.status === 'stopped' || this.state.status === 'error') return
     this.state.timestamp = Date.now()
     switch (type) {
-      case 'status':
-        this.state.status = (data as StatusChunkData)?.stage === 'generating' ? 'generating' : 'retrieving'
+      case 'status': {
+        const status = data as StatusChunkData | null
+        if (status?.stage === 'searching') this.state.status = 'retrieving'
+        if (status?.stage === 'generating') this.state.status = 'generating'
+        if (status?.stage === 'tool') {
+          this.state.status = 'tool'
+          this.state.toolLabel = typeof status.label === 'string' ? status.label.trim() : undefined
+        }
+        break
+      }
+      case 'parts':
+        this.partSnapshot = data as typeof this.partSnapshot
         break
       case 'token':
         this.state.status = 'generating'
@@ -112,7 +128,8 @@ class StreamingStateBuilder {
         break
       case 'done':
         this.state.finalized = true
-        if (this.state.status !== 'error') this.state.status = 'complete'
+        this.state.status = 'complete'
+        this.state.parts = readAnswerParts(this.partSnapshot?.version, this.partSnapshot?.parts, this.state.content)
         break
       case 'error':
         this.state.status = 'error'
@@ -137,6 +154,7 @@ class StreamingStateBuilder {
 
   reset(): void {
     this.state = { ...INITIAL_STATE, timestamp: Date.now() }
+    this.partSnapshot = undefined
   }
 }
 

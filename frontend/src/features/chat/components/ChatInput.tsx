@@ -18,7 +18,7 @@ interface ChatInputProps {
 
 /** The question box: Enter sends, Shift+Enter breaks the line; while answering the button stops it. */
 export const ChatInput = forwardRef<HTMLTextAreaElement, ChatInputProps>(
-  ({ value, onChange, onSubmit, isLoading, onStop, autoFocus = false, placeholder = 'Hỏi về tài liệu…' }, ref) => {
+  ({ value, onChange, onSubmit, isLoading, onStop, autoFocus = false, placeholder = 'Nhập câu hỏi…' }, ref) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null)
     useImperativeHandle(ref, () => textareaRef.current as HTMLTextAreaElement)
 

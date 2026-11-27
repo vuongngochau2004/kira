@@ -1,7 +1,8 @@
 """Server-Sent Events for one chat turn.
 
 Every event is ``data: {"type": ..., "data": ...}``. Types, in order:
-``status`` {stage: searching|generating} -> ``token`` {text}* -> ``citations`` {citations} ->
+``status`` {stage: searching|generating|tool, label?} -> ``token`` {text}* ->
+optional ``parts`` {version, parts} -> ``citations`` {citations} ->
 ``done`` {conversation_id, message_id}; or ``error`` {message} instead of the last two.
 The turn is saved only after the answer completed; a failure or a client disconnect saves nothing.
 """
@@ -9,12 +10,13 @@ The turn is saved only after the answer completed; a failure or a client disconn
 import json
 import logging
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kira.chat.answer import AnswerQuestion
+from kira.agent.service import AgentChat
 from kira.chat.messages import load_conversation_history, save_streamed_messages
 
 logger = logging.getLogger(__name__)
@@ -31,19 +33,20 @@ async def stream_chat_events(
     user_id: UUID,
     conversation_id: UUID | None,
     db: AsyncSession,
-    answer: AnswerQuestion,
+    answer: AgentChat,
 ) -> AsyncIterator[str]:
     history = (
         await load_conversation_history(conversation_id, user_id, db) if conversation_id else []
     )
     final: dict[str, Any] | None = None
     try:
-        async for event in answer.stream(question, user_id, history):
-            if event.kind == "final":
-                final = event.data
-                yield _event("citations", {"citations": final["citations"]})
-            else:
-                yield _event(event.kind, event.data)
+        async with aclosing(answer.stream(question, user_id, history)) as events:
+            async for event in events:
+                if event.kind == "final":
+                    final = event.data
+                    yield _event("citations", {"citations": final["citations"]})
+                else:
+                    yield _event(event.kind, event.data)
         if final is None:
             raise RuntimeError("answer workflow ended without a result")
         saved_conversation, message_id = await save_streamed_messages(

@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 
 from kira.config import settings
-from kira.core.request_trace import record_model_call
+from kira.core.request_trace import capturing_usage, record_model_call, record_model_delta
 
 Messages = list[dict[str, str]]
 
@@ -54,17 +54,20 @@ class LLMClient:
     async def complete(self, messages: Messages, max_tokens: int, temperature: float = 0.0) -> str:
         """The whole reply as one string."""
         started, outcome = time.perf_counter(), "error"
+        usage = None
         try:
             async with self._http() as client:
                 response = await client.post(
                     self._url, json=self._payload(messages, max_tokens, temperature, stream=False)
                 )
             response.raise_for_status()
-            message = response.json()["choices"][0].get("message") or {}
+            body = response.json()
+            usage = _usage(body)
+            message = body["choices"][0].get("message") or {}
             outcome = "ok"
             return str(message.get("content") or "").strip()
         finally:
-            record_model_call((time.perf_counter() - started) * 1000, outcome)
+            record_model_call((time.perf_counter() - started) * 1000, outcome, usage)
 
     async def stream(
         self, messages: Messages, max_tokens: int, temperature: float = 0.2
@@ -72,6 +75,9 @@ class LLMClient:
         """Content deltas as they arrive; reasoning deltas of thinking models are skipped."""
         started, outcome = time.perf_counter(), "error"
         payload = self._payload(messages, max_tokens, temperature, stream=True)
+        if capturing_usage():
+            payload["stream_options"] = {"include_usage": True}
+        usage = None
         try:
             async with (
                 self._http() as client,
@@ -79,26 +85,37 @@ class LLMClient:
             ):
                 resp.raise_for_status()
                 async for line in resp.aiter_lines():
-                    text = _delta_text(line)
-                    if text is None:
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
                         break
+                    try:
+                        event = json.loads(data)
+                    except ValueError:
+                        continue
+                    if not isinstance(event, dict):
+                        continue
+                    usage = _usage(event) or usage
+                    choices = event.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    text = delta.get("content")
+                    if text or delta.get("reasoning_content") or delta.get("tool_calls"):
+                        record_model_delta()
                     if text:
-                        yield text
+                        yield str(text)
             outcome = "ok"
         finally:
-            record_model_call((time.perf_counter() - started) * 1000, outcome)
+            record_model_call((time.perf_counter() - started) * 1000, outcome, usage)
 
 
-def _delta_text(line: str) -> str | None:
-    """Content of one SSE line: ``""`` for lines without content, ``None`` at ``[DONE]``."""
-    if not line.startswith("data:"):
-        return ""
-    data = line[5:].strip()
-    if data == "[DONE]":
+def _usage(body: dict) -> tuple[int, int] | None:
+    usage = body.get("usage")
+    if not isinstance(usage, dict):
         return None
-    try:
-        event: dict[str, Any] = json.loads(data)
-        delta = event["choices"][0].get("delta") or {}
-    except (json.JSONDecodeError, KeyError, IndexError):
-        return ""
-    return str(delta.get("content") or "")
+    prompt, completion = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    if type(prompt) is int and prompt >= 0 and type(completion) is int and completion >= 0:
+        return prompt, completion
+    return None

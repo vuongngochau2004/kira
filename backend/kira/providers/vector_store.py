@@ -45,10 +45,15 @@ class ScoredChunk:
     payload: dict[str, Any]
 
 
-def _user_filter(user_id: UUID | str) -> models.Filter:
-    return models.Filter(
-        must=[models.FieldCondition(key="user_id", match=models.MatchValue(value=str(user_id)))]
-    )
+def _search_filter(user_id: UUID | str, document_id: UUID | str | None) -> models.Filter:
+    conditions = [models.FieldCondition(key="user_id", match=models.MatchValue(value=str(user_id)))]
+    if document_id is not None:
+        conditions.append(
+            models.FieldCondition(
+                key="document_id", match=models.MatchValue(value=str(document_id))
+            )
+        )
+    return models.Filter(must=conditions)
 
 
 class QdrantVectorStore:
@@ -146,25 +151,26 @@ class QdrantVectorStore:
         user_id: UUID | str,
         limit: int,
         prefetch_limit: int,
+        document_id: UUID | str | None = None,
     ) -> list[ScoredChunk]:
-        """Dense and sparse candidates of one user, fused by reciprocal rank."""
+        """Fuse dense and sparse candidates for an owner and optional document."""
         await self.ensure_collection()
-        user = _user_filter(user_id)
-        prefetch = [models.Prefetch(query=dense, using=DENSE, limit=prefetch_limit, filter=user)]
+        scope = _search_filter(user_id, document_id)
+        prefetch = [models.Prefetch(query=dense, using=DENSE, limit=prefetch_limit, filter=scope)]
         if sparse.indices:
             prefetch.append(
                 models.Prefetch(
                     query=models.SparseVector(indices=sparse.indices, values=sparse.values),
                     using=SPARSE,
                     limit=prefetch_limit,
-                    filter=user,
+                    filter=scope,
                 )
             )
         response = await self._client.query_points(
             self._collection,
             prefetch=prefetch,
             query=models.FusionQuery(fusion=models.Fusion.RRF),
-            query_filter=user,
+            query_filter=scope,
             limit=limit,
             with_payload=True,
         )

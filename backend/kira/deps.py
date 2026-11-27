@@ -6,9 +6,13 @@ Feature code never constructs providers itself; it receives them from here.
 """
 
 from functools import cache
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kira.agent.registry import Registry, Services
+from kira.agent.runtime import Runtime
+from kira.agent.service import AgentChat
 from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.auth.security import hash_password, verify_password
 from kira.auth.service import IdentityService
@@ -159,4 +163,25 @@ def answer_service() -> AnswerQuestion:
         min_score=settings.answer_min_score,
         max_sources=settings.answer_max_sources,
         max_tokens=settings.answer_max_tokens,
+    )
+
+
+@cache
+def agent_registry() -> Registry:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        installed = (version("deepseek-harness-sdk"), version("deepseek-harness-runtime-bin"))
+    except PackageNotFoundError:
+        installed = None
+    if installed != ("0.2.2rc2", "0.2.2rc2"):
+        raise ValueError(
+            "Install KIRA backend dependencies with the pinned Harness SDK and runtime"
+        )
+    return Registry.load(settings.agent_plugins, Services(settings, answer_service()))
+
+
+def chat_service(role: str, conversation_id: UUID | None) -> AgentChat:
+    return AgentChat(
+        agent_registry(), Runtime(settings), role, conversation_id, settings.agent_max_tool_calls
     )

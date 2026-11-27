@@ -13,6 +13,7 @@ from kira.core.errors import setup_exception_handlers
 from kira.core.health import log_startup_service_health
 from kira.core.logger import setup_logging
 from kira.db.session import close_db, init_db
+from kira.deps import agent_registry
 from kira.documents.router import router as documents_router
 from kira.search.router import router as search_router
 
@@ -21,6 +22,7 @@ from kira.search.router import router as search_router
 async def lifespan(app: FastAPI):
     """Run migrations and log dependency health on startup."""
     logger.info("Starting {}", settings.app_name)
+    agent_registry()
     await init_db()
     await log_startup_service_health()
     yield

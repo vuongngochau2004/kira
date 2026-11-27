@@ -26,12 +26,31 @@ describe('StreamingStateBuilder', () => {
   it('keeps a stopped partial answer local, unsaved and without sources', () => {
     const builder = createStreamingStateBuilder()
     builder.processChunk('token', { text: 'Một phần' })
+    builder.processChunk('parts', {
+      version: 1, parts: [{ plugin: 'weather', status: 'success', text: 'Một phần', attribution: 'Nguồn A' }],
+    })
     builder.processChunk('citations', { citations: [CITATION] })
     builder.stop()
+    builder.processChunk('done', {})
 
     expect(builder.getState()).toMatchObject({
       content: 'Một phần', finalized: false, status: 'stopped', sources: [],
     })
+    expect(builder.getState().parts).toBeUndefined()
+  })
+
+  it.each([
+    { version: 2, parts: [{ plugin: 'weather', status: 'success', text: 'Bản tin' }] },
+    { version: 1, parts: [{ plugin: 'weather', status: 'other', text: 'Bản tin' }] },
+    { version: 1, parts: [{ plugin: 'weather', status: 'success', text: 'Bản tin khác' }] },
+    { version: 1, parts: 'Bản tin' },
+  ])('preserves the readable answer when metadata cannot describe it', (snapshot) => {
+    const builder = createStreamingStateBuilder()
+    builder.processChunk('parts', snapshot)
+    builder.processChunk('token', { text: 'Bản tin' })
+    builder.processChunk('done', {})
+    expect(builder.getState().parts).toBeUndefined()
+    expect(builder.getState().content).toBe('Bản tin')
   })
 
   it('records the error message and drops sources on error', () => {

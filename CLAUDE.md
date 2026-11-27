@@ -14,8 +14,8 @@ Operating context for AI coding assistants and maintainers. `AGENTS.md` and `GEM
 
 KIRA is an **on-prem document Q&A assistant** for Vietnamese internal documents (scanned PDFs, digital
 PDF/DOCX): authenticated upload, ingestion, hybrid retrieval and answers whose citations point to the exact page.
-Every model runs self-hosted; KIRA calls no external API. Positioning and target design:
-`docs/kira-repositioning.md`.
+Every model runs self-hosted. See `docs/kira-architecture.md` for the current system architecture and
+`docs/kira-repositioning.md` for the rebuild proposal.
 
 **Rebuild** (`rebuild/v2`, now merged into `main`; pre-rebuild state tagged `pre-rebuild`). Only files listed in
 `docs/rebuild/keep.txt` survived; the plan's phases and their status are in `docs/kira-repositioning.md` §7.
@@ -137,8 +137,8 @@ POST /api/v1/documents/upload -> documents/router.py (rejects types outside SUPP
 ```
 
 Requires Redis and a running worker: `make dev-worker`. `documents.index` can be re-run from the stored model
-without parsing or OCR again (`python -m kira.documents.cli reindex`). User document text is never written to
-local disk.
+without parsing or OCR again (`python -m kira.documents.cli reindex`). The parser temporarily stages the
+original file on local disk and stores the resulting document model in MinIO.
 
 ### Search
 
@@ -152,10 +152,13 @@ POST /api/v1/search -> search/router.py -> search/service.py SearchDocuments
 
 ```text
 POST /api/v1/chat/stream -> chat/router.py (conversation ownership) -> chat/sse.py stream_chat_events
+  -> agent/service.py AgentChat -> Harness worker -> documents plugin (when selected)
   -> chat/answer.py AnswerQuestion: [LLM rewrite if history] -> SearchDocuments
-     -> no source with rerank score >= ANSWER_MIN_SCORE: fixed "not found" text, no LLM call
+     -> keep hits with rerank score >= ANSWER_MIN_SCORE, or fused hits if reranking failed
+     -> no eligible source: fixed "not found" text, no answer-generation call
      -> LLM stream with numbered sources -> citations.check_citations keeps only valid [n] markers
-  -> SSE: status{stage} -> token{text}* -> citations{citations[number,...]} -> done{conversation_id,message_id}
+  -> AgentChat assembles canonical answer parts
+  -> SSE: status{stage} -> token{text}* -> parts{version,parts} -> citations{citations[number,...]} -> done{conversation_id,message_id}
      (or error{message}); messages are saved only when the answer completed
 ```
 
@@ -164,6 +167,16 @@ Citations carry `boxes` (page + bbox in PDF points); the source panel shows the 
 `GET /api/v1/documents/{id}/pages/{n}/image?zoom=` with the boxes highlighted (`sources/CitationPagePreview.tsx`).
 Documents: `GET /{id}/pages` (per-page OCR info), `POST /{id}/process` (parse + index again),
 `POST /{id}/reindex` (index only).
+
+### Harness chat
+
+Every authenticated chat turn enters `agent/service.py`. Each
+turn starts an isolated worker and exposes only the configured and role-authorized plugins over
+MCP. The API assembles canonical parts, preserves their document markers and emits a versioned
+`parts` event. Message metadata stores the parts for reload. `agent/plugins/documents.py` delegates
+to `AnswerQuestion`. The optional weather plugin resolves places locally and checks the public
+destination against its deployment policy. Plugin factories, including test-only prepare capabilities,
+are configured with `AGENT_PLUGINS`. [Configuration](docs/deployment.md#chat-workflows)
 
 ## Configuration Notes
 

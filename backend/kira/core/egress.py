@@ -1,8 +1,8 @@
 """Which configured service hosts lie outside the deployment.
 
-KIRA calls no external API: in production every service URL must point to a private address, a container
+In production every core service URL must point to a private address, a container
 or host name without a domain, an ``.internal`` / ``.local`` / ``.lan`` name, or a host the operator lists
-explicitly (a self-hosted server reachable under a public domain).
+explicitly (a self-hosted server reachable under a public domain). Public plugins require an exact opt-in.
 """
 
 import ipaddress
@@ -40,3 +40,12 @@ def external_services(services: dict[str, str], allowed: set[str]) -> list[str]:
         for name, value in services.items()
         if value.strip() and not is_internal(host_of(value), allowed)
     ]
+
+
+def require_plugin_host(plugin: str, url: str, app_env: str, allowed_hosts: str) -> None:
+    """Public plugins in production require their exact hostname in the deployment allowlist."""
+    host = host_of(url)
+    if app_env == "production" and host not in {
+        item.strip().lower() for item in allowed_hosts.split(",")
+    }:
+        raise ValueError(f"Enable {plugin} egress by listing {host} in EGRESS_ALLOWED_HOSTS")

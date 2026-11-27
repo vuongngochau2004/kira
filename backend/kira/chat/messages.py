@@ -5,6 +5,7 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kira.agent.repository import supersede_previews
 from kira.chat.history import bound_history
 from kira.chat.repository import (
     create_conversation,
@@ -117,6 +118,11 @@ async def save_streamed_messages(
     )
 
     content_str = "".join(full_content)
+
+    # A replacement draft invalidates the earlier preview of that capability in this conversation.
+    plugins = {p["plugin"] for p in (metadata or {}).get("parts", []) if p.get("action")}
+    if plugins:
+        await supersede_previews(db, user_id, conv_id, plugins)
 
     # Save assistant message with metadata
     msg = await create_message(

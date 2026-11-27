@@ -1,15 +1,16 @@
 /** Chat API: SSE streaming client and conversations. */
 import { API_BASE, ApiError, fetchAPI } from '@/lib/api/http'
 import { z } from 'zod'
+import { preparedActionSchema, type PreparedAction } from '@/features/chat/answer-parts'
 
 /** Event types of `POST /api/v1/chat/stream` (backend `chat/sse.py`) */
 export interface SSEChunk {
-  type: 'status' | 'token' | 'citations' | 'done' | 'error'
+  type: 'status' | 'token' | 'parts' | 'citations' | 'done' | 'error'
   data: unknown
 }
 
 const sseChunkSchema = z.object({
-  type: z.enum(['status', 'token', 'citations', 'done', 'error']),
+  type: z.enum(['status', 'token', 'parts', 'citations', 'done', 'error']),
   data: z.unknown().optional(),
 })
 
@@ -128,6 +129,16 @@ class SSEClient {
 
 /** Chat API */
 export const chatAPI = {
+  decideAction: async (
+    conversationId: string, messageId: string, action: PreparedAction, decision: 'confirm' | 'cancel',
+  ): Promise<PreparedAction> => {
+    const path = [conversationId, 'messages', messageId, 'actions', action.operation_id, decision].map(encodeURIComponent).join('/')
+    const updated = await fetchAPI<unknown>(`/api/v1/chat/conversations/${path}`, {
+      method: 'POST',
+      body: JSON.stringify({ arguments: action.arguments }),
+    })
+    return preparedActionSchema.parse(updated)
+  },
   /**
    * Stream chat response with SSE
    * Returns an async generator that yields chunks
@@ -156,7 +167,7 @@ export interface Conversation {
   updated_at: string
 }
 
-interface Message {
+export interface ConversationMessage {
   id: string
   conversation_id: string
   role: string
@@ -167,7 +178,7 @@ interface Message {
 }
 
 interface ConversationDetail extends Conversation {
-  messages: Message[]
+  messages: ConversationMessage[]
 }
 
 interface ConversationListResponse {

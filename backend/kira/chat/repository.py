@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kira.agent.schemas import DisplayPart
 from kira.db.models import Conversation, Message, utc_now
 
 DEFAULT_TITLE = "Cuộc trò chuyện mới"
@@ -53,6 +54,14 @@ async def create_message(
             for key, value in metadata.items()
             if key in allowed_keys and isinstance(value, (str, int, float, list, dict, bool))
         }
+
+        if metadata.get("parts_version") == 1 and isinstance(metadata.get("parts"), list):
+            parts = [DisplayPart.model_validate(item) for item in metadata["parts"]]
+            if "\n\n".join(p.text for p in parts) != content:
+                raise ValueError("Saved answer parts must match the canonical message")
+            validated_metadata.update(
+                parts_version=1, parts=[p.model_dump(mode="json") for p in parts]
+            )
 
     msg = Message(
         conversation_id=conversation_id,

@@ -1,6 +1,8 @@
 import uuid
 from typing import Any
 
+import pytest
+
 from kira.chat.answer import AnswerEvent
 from kira.evaluation.golden import Evidence, GoldenQuestion
 from kira.evaluation.runner import EvalRunner
@@ -84,4 +86,28 @@ async def test_no_citation_is_a_refusal_and_needs_no_judge() -> None:
 async def test_a_failing_question_is_recorded_not_raised() -> None:
     result = await EvalRunner(FakeAnswer([], [], error=True), None).run(QUESTION, USER)  # type: ignore[arg-type]
 
-    assert result.error == "RuntimeError: search down" and result.total_seconds is None
+    assert result.error == "RuntimeError: search down"
+    assert result.total_seconds is not None
+    assert result.failure_stage == "searching"
+    assert result.trace["model_calls"] == 0
+
+
+@pytest.mark.parametrize(
+    ("plugin", "status", "expected"),
+    [
+        ("agent", "success", False),
+        ("documents", "unavailable", False),
+        ("documents", "missing", True),
+    ],
+)
+async def test_agent_not_found_requires_a_missing_document_result(plugin, status, expected):
+    class MultipartAnswer(FakeAnswer):
+        async def stream(self, question, user_id, history):
+            async for event in super().stream(question, user_id, history):
+                if event.kind == "final":
+                    event.data["metadata"]["parts"] = [{"plugin": plugin, "status": status}]
+                yield event
+
+    question = GoldenQuestion(id="q2", kind="no_answer", question="Học phí?")
+    result = await EvalRunner(MultipartAnswer([], []), None).run(question, USER)
+    assert result.not_found is expected

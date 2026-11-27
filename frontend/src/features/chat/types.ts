@@ -1,5 +1,6 @@
 /** One chat turn as the UI holds it, live or loaded from a saved conversation. */
 import type { SourceChunk, StreamingState } from '@/features/chat/streaming'
+import type { AnswerPart } from '@/features/chat/answer-parts'
 
 /** A cited source; saved and live citations are normalised by `ensureFlatSources`. */
 export interface ChatSource extends SourceChunk {
@@ -15,7 +16,11 @@ export interface Message {
   content: string
   timestamp: Date
   sources?: ChatSource[]
+  parts?: AnswerPart[]
+  /** Present only for persisted messages. Together with id, binds an action to its preview. */
+  savedConversationId?: string
   streamingState?: StreamingState
+  toolLabel?: string
   isStreaming?: boolean
   /** Shown dimmed until its conversation exists on the server */
   isOptimistic?: boolean

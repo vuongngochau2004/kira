@@ -12,7 +12,7 @@ import { latestAnswerSources } from '@/features/chat/conversation-sources'
 import { useChatScroll } from '@/features/chat/hooks/use-chat-scroll'
 import { useConversations } from '@/features/chat/hooks/use-conversations'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
-import type { ChatSource, Message } from '@/features/chat/types'
+import type { Message } from '@/features/chat/types'
 import { useDocumentList } from '@/features/documents/hooks/use-document-list'
 import { useModKey } from '@/lib/use-mod-key'
 
@@ -39,12 +39,12 @@ function EmptyChat({ children }: { children: React.ReactNode }) {
     <div className="flex flex-1 flex-col items-center justify-center px-4 pb-[14vh]">
       <div className="w-full max-w-[680px] space-y-5">
         <div className="space-y-1.5">
-          <h2 className="text-[22px] font-semibold tracking-tight">Hỏi về tài liệu của bạn</h2>
+          <h2 className="text-[22px] font-semibold tracking-tight">Bạn muốn hỏi gì?</h2>
           <p className="text-[13px] text-muted-foreground">
             {ready > 0 ? (
-              <>Trả lời từ {ready} tài liệu đã lập chỉ mục, mỗi ý kèm trích dẫn tới đúng trang.</>
+              <>Có {ready} tài liệu đã sẵn sàng để tra cứu.</>
             ) : (
-              <>Chưa có tài liệu nào sẵn sàng. <Link href="/documents" className="text-foreground underline underline-offset-2">Tải tài liệu lên</Link> để bắt đầu.</>
+              <><Link href="/documents" className="text-foreground underline underline-offset-2">Tải tài liệu lên</Link> để hỏi về nội dung của bạn.</>
             )}
           </p>
         </div>
@@ -69,8 +69,7 @@ export function ChatView({
   const mod = useModKey()
   const sourceCount = useSourcesStore((state) => state.sources.length)
   const isSourcesOpen = useSourcesStore((state) => state.isOpen)
-  const setActiveSourceId = useSourcesStore((state) => state.setActiveSourceId)
-  const setSources = useSourcesStore((state) => state.setSources)
+  const openSource = useSourcesStore((state) => state.openSource)
   const setSourcesOpen = useSourcesStore((state) => state.setIsOpen)
   const replaceSourcesForConversation = useSourcesStore((state) => state.replaceForConversation)
   const resetSources = useSourcesStore((state) => state.reset)
@@ -128,13 +127,6 @@ export function ChatView({
     focusInput(true)
   }, [focusInput])
 
-  /** Open the source panel on the clicked citation, listing the sources of that answer. */
-  const openCitation = useCallback((index: number, source: ChatSource, answerSources?: ChatSource[]) => {
-    setSources(answerSources || [source])
-    setActiveSourceId(source.chunk_id || source.id || `source-${index}`)
-    setSourcesOpen(true)
-  }, [setActiveSourceId, setSources, setSourcesOpen])
-
   const composer = (
     <ChatInput
       ref={textareaRef}
@@ -144,7 +136,7 @@ export function ChatView({
       isLoading={isLoading}
       onStop={onStopGenerating}
       autoFocus={empty}
-      placeholder={empty ? 'Ví dụ: Thủ tục cấp bản sao văn bằng mất bao lâu?' : 'Hỏi tiếp về tài liệu…'}
+      placeholder={empty ? 'Nhập câu hỏi…' : 'Hỏi tiếp…'}
     />
   )
 
@@ -180,7 +172,7 @@ export function ChatView({
                   isLoading={isLoading && index === messages.length - 1}
                   answerPending={(isLoading || isOptimistic) && index >= messages.length - 2}
                   copied={copiedMessageId === message.id}
-                  onCitationClick={(citation, source) => openCitation(citation, source, message.sources)}
+                  onCitationClick={(index, source) => openSource(message.sources ?? [source], index)}
                   onCopy={copyMessage}
                   onEdit={editMessage}
                 />

@@ -1,14 +1,12 @@
 # KIRA
 
-On-prem document Q&A for Vietnamese internal documents. Users upload scanned or digital PDFs and DOCX files,
-KIRA ingests them, and answers questions with citations that point to the exact page. Every model runs on the
-organization's own servers; no document text leaves the deployment.
+On-prem document Q&A for Vietnamese internal documents. KIRA ingests scanned and digital PDFs, DOCX, TXT,
+and Markdown files and answers questions with citations. PDF citations can open the exact page and highlight
+the source blocks. Every model runs on the organization's own servers.
 
-> **Status: rebuild in progress** on branch `rebuild/v2`. Upload, structured ingestion, hybrid search and
-> streaming answers with page-level citations work end to end, and an evaluation harness measures them. OCR for
-> scanned pages runs in the OCR server (`ocr/`).
-> The design and the phase plan are in [docs/kira-repositioning.md](docs/kira-repositioning.md). The previous
-> system is tagged `pre-rebuild`.
+The rebuild is merged into `main`. See the [system architecture](docs/kira-architecture.md) for the upload,
+indexing, and chat flows. The [rebuild proposal](docs/kira-repositioning.md) records the design decisions and
+phase plan. The previous system is tagged `pre-rebuild`.
 
 ## Stack
 
@@ -44,6 +42,10 @@ real administrative documents need the OCR server.
   and its contract.
 - [eval/README.md](eval/README.md): the golden set and `make eval-docs`, which measures retrieval recall,
   citation precision, answer correctness, "not found" accuracy and latency.
+
+Every chat turn runs through DeepSeek Harness. The agent can answer directly or invoke installed
+workflows. The documents workflow returns answers with page citations. Administrators can also
+enable the weather workflow. [Configuration](docs/deployment.md#chat-workflows) · [Evaluation](eval/agent/README.md)
 
 ## Development
 
