@@ -1,8 +1,9 @@
+from dataclasses import asdict
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from kira.assistant.mcp.builtin import bind_builtin
+from kira.assistant.mcp.builtin import BuiltinServer, bind_builtin
 from kira.assistant.registry import Plugin
 from kira.assistant.schemas import Part, TurnContext
 from kira.assistant.sources import SourceRange
@@ -16,6 +17,27 @@ class DocumentQuestion(BaseModel):
     query: str = Field(
         min_length=1, max_length=5000, description="The internal document question in Vietnamese"
     )
+
+
+def _encode(part: Part, include_host_context: bool) -> dict:
+    result = {"answer": part.text, "status": part.status, "citations": part.citations}
+    if include_host_context:
+        result.update(sources=[asdict(source) for source in part.evidence], summary=part.summary)
+    return result
+
+
+def _decode(plugin_name: str, content: dict) -> Part:
+    return Part(
+        plugin=plugin_name,
+        status=content["status"],
+        text=content["answer"],
+        citations=content["citations"],
+        evidence=content["sources"],
+        summary=content["summary"],
+    )
+
+
+SERVER = BuiltinServer("documents", _encode, _decode)
 
 
 def create_workflow(answers: AnswerQuestion) -> Plugin:
@@ -69,11 +91,13 @@ def create_workflow(answers: AnswerQuestion) -> Plugin:
         DocumentQuestion,
         answer,
         label="Tra cứu tài liệu",
+        native_name="ask_documents",
+        private_results=True,
     )
 
 
 def create(services: Services) -> Plugin:
-    return bind_builtin("documents", create_workflow(services.answer))
+    return bind_builtin(SERVER, create_workflow(services.answer))
 
 
 class ReadArguments(BaseModel):
@@ -139,7 +163,7 @@ def create_all(services: Services) -> tuple[Plugin, ...]:
             find_documents,
             label="Tìm tài liệu",
             native_name="find_documents",
-            context_kind="document",
+            context_kind="document_search",
         ),
     )
-    return tuple(bind_builtin("documents", tool, siblings=entries) for tool in entries)
+    return tuple(bind_builtin(SERVER, tool, siblings=entries) for tool in entries)

@@ -1,13 +1,13 @@
 """Pure process diagram computation and host-scoped parent resolution."""
 
 from kira.assistant.diagrams import DiagramGraph, DiagramReference, DiagramResult, outline
-from kira.assistant.mcp.builtin import bind_builtin
+from kira.assistant.mcp.builtin import BuiltinServer, bind_builtin
 from kira.assistant.registry import Plugin
 from kira.assistant.schemas import Part, TurnContext
+from kira.capabilities.diagrams.routing import CREATE, GET, diagram_route
 from kira.capabilities.services import Services
 
-CREATE = "diagrams__create_diagram"
-GET = "diagrams__get_diagram"
+SERVER = BuiltinServer("diagrams")
 
 
 async def create_diagram(graph: DiagramGraph, _context: TurnContext) -> Part:
@@ -53,6 +53,7 @@ def create(_services: Services) -> tuple[Plugin, ...]:
         label="Tạo sơ đồ",
         native_name="create_diagram",
         diagram_basis=True,
+        route=diagram_route,
     )
     get = Plugin(
         GET,
@@ -66,6 +67,4 @@ def create(_services: Services) -> tuple[Plugin, ...]:
         native_name="get_diagram",
         context_kind="diagram",
     )
-    return tuple(
-        bind_builtin("diagrams", plugin, siblings=(compute, get)) for plugin in (compute, get)
-    )
+    return tuple(bind_builtin(SERVER, plugin, siblings=(compute, get)) for plugin in (compute, get))

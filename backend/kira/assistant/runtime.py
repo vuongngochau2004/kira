@@ -260,6 +260,7 @@ class Runtime:
                             else schema["description"]
                             for schema in host.schemas
                         },
+                        "routes": list(dict.fromkeys(t["route"] for t in tools if "route" in t)),
                         "model": {f.name: getattr(settings, f.name) for f in fields(RelaySettings)},
                         "max_steps": settings.agent_max_steps,
                         "deadline": settings.agent_turn_timeout_seconds,

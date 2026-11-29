@@ -68,6 +68,15 @@ def _failed_diagram_outline(arguments: dict) -> str:
     return "\n".join(f"- {label}" for label in labels)
 
 
+def _context_available(kind: str, scope: TurnScope, diagram_enabled: bool) -> bool:
+    selected = bool(scope.selected_documents)
+    if kind == "diagram":
+        return bool(scope.parents)
+    if kind == "document":
+        return selected or diagram_enabled
+    return diagram_enabled and not selected
+
+
 class TurnTools:
     def __init__(
         self, registry: Registry, context: TurnContext, max_calls: int, progress: asyncio.Queue
@@ -79,20 +88,8 @@ class TurnTools:
             key: plugin
             for key, plugin in available.items()
             if plugin.context_kind is None
-            or (
-                scope is not None
-                and (
-                    plugin.context_kind == "diagram"
-                    and bool(scope.parents)
-                    or plugin.context_kind == "document"
-                    and (
-                        diagram_enabled
-                        and not scope.selected_documents
-                        or bool(scope.selected_documents)
-                        and key == "documents__read_document"
-                    )
-                )
-            )
+            or scope is not None
+            and _context_available(plugin.context_kind, scope, diagram_enabled)
         }
         self.context, self.max_calls, self.progress = context, max_calls, progress
         self.calls = 0
@@ -196,7 +193,7 @@ class TurnTools:
             if scope is not None:
                 if plugin.remote_schema is not None and scope.private:
                     raise PermissionError("Remote tool cannot receive managed private context")
-                if plugin.context_kind or plugin.name == "documents":
+                if plugin.context_kind or plugin.private_results:
                     scope.private = scope.exposed_private = True
             parent, sources = (
                 await scope.diagram_sources(basis) if scope and plugin.diagram_basis else (None, [])

@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 
-from kira.assistant.mcp.builtin import bind_builtin
+from kira.assistant.mcp.builtin import BuiltinServer, bind_builtin
 from kira.assistant.registry import Plugin
 from kira.assistant.schemas import Part, TurnContext
 from kira.capabilities.services import Services
@@ -255,6 +255,22 @@ async def _lookup(
     )
 
 
+def _encode(part: Part, _include_host_context: bool) -> dict:
+    return {"forecast": part.text, "status": part.status, "attribution": part.attribution}
+
+
+def _decode(plugin_name: str, content: dict) -> Part:
+    return Part(
+        plugin=plugin_name,
+        status=content["status"],
+        text=content["forecast"],
+        attribution=content["attribution"],
+    )
+
+
+SERVER = BuiltinServer("weather", _encode, _decode)
+
+
 def create_workflow(
     settings: Settings, *, client_factory: Callable[..., httpx.AsyncClient] | None = None
 ) -> Plugin:
@@ -303,12 +319,11 @@ def create_workflow(
         ),
         arguments=WeatherArgs,
         handler=weather,
+        native_name="get_weather",
     )
 
 
 def create(
     services: Services, *, client_factory: Callable[..., httpx.AsyncClient] | None = None
 ) -> Plugin:
-    return bind_builtin(
-        "weather", create_workflow(services.settings, client_factory=client_factory)
-    )
+    return bind_builtin(SERVER, create_workflow(services.settings, client_factory=client_factory))
