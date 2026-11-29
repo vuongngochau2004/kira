@@ -53,6 +53,10 @@ uv run --extra dev pytest -q tests/integration/test_agent_harness.py -k cold_and
 
 ## Integration coverage
 
+- The real Harness worker calls a configuration-only catalog tool through authenticated chat
+  and Streamable HTTP, with a scripted model and an offline sibling server. The admin sees
+  and calls the tool. A member receives a direct answer. Other cases check connection renaming
+  and removal, two servers with the same tool name, and text rendering on stop and reload.
 - A separate test plugin for office hours is enabled solely through module configuration.
   It runs between two document calls with two owners and identically named files. Reopening
   the messages preserves the owner-specific pages, boxes and renumbered references.
@@ -64,6 +68,48 @@ uv run --extra dev pytest -q tests/integration/test_agent_harness.py -k cold_and
 - Frontend tests cover tool progress, canonical text, saved citations and confirmation
   previews. The browser smoke used the production Next.js build, Chromium and synthetic
   HTTP responses. It opened the cited PDF page before and after reload.
+
+## MCP server rollout on 28 November 2026
+
+The baseline was agent chat at `3ba5a31`. The candidate used the in-process MCP
+document server with the same user, three indexed files, 21 golden questions and
+self-hosted 4B model. Both runs completed all questions. The judge scored the 16
+answerable questions. Each build ran once. The bundled tool names, descriptions and
+parameter schemas supplied to the model were identical across builds.
+
+| Golden metric | Before | After |
+|---|---:|---:|
+| Evidence recall on answerable questions | 59.4% | 53.1% |
+| Correct citation pages | 10/14 | 9/14 |
+| Correct or partly correct answers, LLM judge | 14/16 | 12/16 |
+| Correct missing-evidence responses | 2/5 | 3/5 |
+| First visible answer, p95 | 20.42 s | 19.57 s |
+
+The candidate skipped the document lookup on `q08`, accounting for the decrease in
+evidence recall and correct citations. Both builds skipped the lookup on `q07`,
+where the judge changed from partial to wrong. These results support keeping chat in pilot.
+A single run per build cannot establish a latency improvement or the cause of routing variance.
+
+On the separate 21 synthetic routing turns, both builds selected the expected tools in
+order in 20/21 cases. All routing and content checks passed in 20/21 before and 19/21 after.
+Both missed the document lookup in mixed case `M4`. With weather disabled in `G1`,
+the candidate returned the cited policy and omitted the requested forecast limitation.
+
+Sixteen candidate turns called a tool. Median elapsed time from turn start to tool listing
+was 2.66 s and to the first tool call was 6.50 s. Median time inside the document handler
+was 9.18 s, including retrieval and answer generation. Median time from the last tool receipt
+to runtime completion was 1.70 s. In a separate local measurement using a fixed document
+response, a fresh in-process MCP session including discovery and dispatch took 5.95 ms
+median and 7.87 ms p95 over 50 calls after one warm-up.
+
+For reproduction, run the routing splits above and the following command at each revision
+with the same indexed corpus and model. Local reports for these runs are in
+`reports/agent/mcp-rollout/`.
+
+```sh
+mkdir -p reports/agent
+make eval-docs EVAL_USER="$EVAL_USER" EVAL_ARGS="--chat --out ../reports/agent/golden.json"
+```
 
 ## Single-path refactor results
 
@@ -174,3 +220,19 @@ passed 53 Vitest cases, ESLint, TypeScript and a production build. TypeScript an
 used an identical source copy to avoid obsolete Next.js development type-cache files.
 Compose YAML, backend build arguments and Docker shell syntax were validated. The host had
 no Docker CLI for building the new backend image.
+
+## Process diagram routing
+
+The same routing commands now include Vietnamese inline, selected-source, library-discovery, incomplete OCR and revision scenarios. The fixtures run the native in-process MCP tools and actual TurnScope coverage checks over synthetic documents and saved parents. They isolate routing and process understanding from retrieval and storage availability. Reports include ordered calls, expected branch steps and edges, graph fidelity, source and parent checks, and model timings.
+
+Compare consistent runs on the same self-hosted 4B model and catalog. Review the rendered graph for unchanged branches and invented numbers. Run the golden document suite against the same indexed evaluation account and preserve its citation outcomes. Use authenticated browser checks to measure save-to-preview and reopen-to-preview separately from the model and tool stages.
+
+A pilot run on 29 November 2026 with `ggml-org/gemma-4-e4b-it-GGUF:Q4_0` passed 5 of the
+9 new scenarios end to end. Library discovery, explicit revision, incomplete OCR and both
+ambiguity scenarios passed. Inline branches, the selected-file graph and implicit revision
+varied across runs. The host rejected invalid graphs. The nine turn times ranged from 8.16
+to 14.97 seconds, with a 12.01-second median. This is the synthetic Harness measurement.
+The production-build Chromium smoke measured about 0.53 seconds from submit to the first
+render with stubbed API responses and 0.51 seconds from reload to both previews. The golden
+RAG run requires an evaluation account with the indexed corpus. The example account
+`eval@example.org` was absent in this environment. Keep process diagrams opt-in for pilot.

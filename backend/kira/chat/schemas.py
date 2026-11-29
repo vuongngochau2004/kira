@@ -1,13 +1,20 @@
 """Chat request models."""
 
+from uuid import UUID
+
 from pydantic import BaseModel, Field
+
+from kira.agent.diagrams import DiagramReference
 
 
 class ChatStreamRequest(BaseModel):
     """Body of ``POST /chat/stream``."""
 
     message: str = Field(..., min_length=1, max_length=5000)
-    conversation_id: str | None = None
+    conversation_id: UUID | None = None
+    document_ids: list[UUID] = Field(default_factory=list, max_length=5)
+    diagram_parent: DiagramReference | None = None
+    client_turn_id: UUID | None = None
 
 
 class ConversationCreate(BaseModel):

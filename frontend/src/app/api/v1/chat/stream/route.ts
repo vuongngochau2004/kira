@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   if (req.signal.aborted) cancelUpstream()
   try {
     const body = await req.json()
-    const { message, conversation_id } = body
+    const { message, conversation_id, document_ids, diagram_parent, client_turn_id } = body
 
     if (!message) {
       req.signal.removeEventListener('abort', cancelUpstream)
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
         // Forward cookies from client
         'Cookie': req.headers.get('cookie') || '',
       },
-      body: JSON.stringify({ message, conversation_id }),
+      body: JSON.stringify({ message, conversation_id, document_ids, diagram_parent, client_turn_id }),
       cache: 'no-store',
       signal: upstreamController.signal,
     })

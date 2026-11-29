@@ -44,23 +44,44 @@ async def create_message(
     metadata: dict | None = None,
     *,
     commit: bool = True,
+    message_id: UUID | None = None,
 ) -> Any:
     """Create a message and update conversation counters."""
     validated_metadata = {}
     if metadata and isinstance(metadata, dict):
-        allowed_keys = {"search_query", "sources", "uncited"}  # written by chat/answer.py
+        allowed_keys = {
+            "search_query",
+            "sources",
+            "uncited",
+            "turn_digest",
+            "managed_private_context",
+        }
         validated_metadata = {
             key: value
             for key, value in metadata.items()
             if key in allowed_keys and isinstance(value, (str, int, float, list, dict, bool))
         }
 
-        if metadata.get("parts_version") == 1 and isinstance(metadata.get("parts"), list):
+        version = metadata.get("parts_version")
+        if version in (1, 2) and isinstance(metadata.get("parts"), list):
             parts = [DisplayPart.model_validate(item) for item in metadata["parts"]]
             if "\n\n".join(p.text for p in parts) != content:
                 raise ValueError("Saved answer parts must match the canonical message")
+            diagrams = [part.diagram for part in parts if part.diagram is not None]
+            if bool(diagrams) != (version == 2) or len({d.version_id for d in diagrams}) != len(
+                diagrams
+            ):
+                raise ValueError("Invalid saved diagram versions")
             validated_metadata.update(
-                parts_version=1, parts=[p.model_dump(mode="json") for p in parts]
+                parts_version=version,
+                parts=[
+                    part.model_dump(
+                        mode="json",
+                        by_alias=True,
+                        exclude={"diagram"} if part.diagram is None else None,
+                    )
+                    for part in parts
+                ],
             )
 
     msg = Message(
@@ -71,6 +92,8 @@ async def create_message(
         token_count=token_count,
         meta_data=validated_metadata,
     )
+    if message_id is not None:
+        msg.id = message_id
     db.add(msg)
 
     await db.execute(
@@ -124,6 +147,42 @@ async def get_recent_owned_messages(
     return list(reversed(result.scalars().all()))
 
 
+def _owned_assistant(user_id: UUID):
+    return (
+        select(Message)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .where(
+            Conversation.user_id == user_id,
+            Conversation.deleted_at.is_(None),
+            Message.role == "assistant",
+        )
+    )
+
+
+async def get_owned_assistant(
+    message_id: UUID, user_id: UUID, db: AsyncSession, *, conversation_id: UUID | None = None
+) -> Message | None:
+    query = _owned_assistant(user_id).where(Message.id == message_id)
+    if conversation_id is not None:
+        query = query.where(Message.conversation_id == conversation_id)
+    return (await db.execute(query)).scalar_one_or_none()
+
+
+async def get_recent_diagram_messages(
+    conversation_id: UUID, user_id: UUID, db: AsyncSession, limit: int
+) -> list[Message]:
+    query = (
+        _owned_assistant(user_id)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.meta_data["parts_version"].as_string() == "2",
+        )
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(limit)
+    )
+    return list((await db.execute(query)).scalars())
+
+
 async def list_conversations(
     user_id: UUID,
     db: AsyncSession,
@@ -156,19 +215,17 @@ async def list_conversations(
 
 
 async def get_conversation(
-    conversation_id: UUID,
-    user_id: UUID,
-    db: AsyncSession,
-) -> Any | None:
-    """Get a user-owned conversation by ID."""
-    result = await db.execute(
-        select(Conversation).where(
-            Conversation.id == conversation_id,
-            Conversation.user_id == user_id,
-            Conversation.deleted_at.is_(None),
-        )
+    conversation_id: UUID, user_id: UUID, db: AsyncSession, *, lock: bool = False
+) -> Conversation | None:
+    """Get a live, user-owned conversation, optionally serialized with deletion."""
+    query = select(Conversation).where(
+        Conversation.id == conversation_id,
+        Conversation.user_id == user_id,
+        Conversation.deleted_at.is_(None),
     )
-    return result.scalar_one_or_none()
+    if lock:
+        query = query.with_for_update()
+    return (await db.execute(query)).scalar_one_or_none()
 
 
 __all__ = [

@@ -16,8 +16,12 @@ flowchart TD
     Queue -->|Scanned PDF pages| OCR["PaddleOCR + VietOCR"]
     Queue -->|Persist chunks and vectors| Index[("Qdrant")]
     API -->|Every chat turn via AgentChat| Agent["Harness agent worker · selects tools per turn"]
-    Agent -->|Via tool executor · document plugin| RAG["AnswerQuestion"]
-    Agent -.->|Via tool executor · weather plugin| Weather["Open-Meteo"]
+    Agent <-->|MCP bridge| Executor["Tool executor in FastAPI"]
+    Executor -->|In-process MCP| Docs["documents-server · ask_documents"]
+    Docs --> RAG["AnswerQuestion"]
+    Executor -.->|In-process MCP| Weather["weather-server · get_weather"]
+    Weather --> Forecast["Open-Meteo"]
+    Executor -.->|Streamable HTTP| Extensions["Configured read-only MCP servers"]
     API -->|Search| Search["SearchDocuments · user-scoped retrieval"]
     RAG --> Search
     Search -->|Dense + BM25| Index
@@ -27,7 +31,7 @@ flowchart TD
     Tools -->|Read page blocks| Pages["DocumentPages · MinIO model"]
 ```
 
-The deployment selects the available workflows with `AGENT_PLUGINS`. The comparison CLI is a
+The deployment selects packaged workflows with `AGENT_PLUGINS` and external read tools with `MCP_SERVERS`. The comparison CLI is a
 separate entry point for operators. The [deployment diagram](kira-architecture.html) maps the API and
 worker to their stores and model endpoints.
 
@@ -232,14 +236,22 @@ The authenticated streaming endpoint always uses the Harness agent. Inside the K
 executes calls against the authorized plugins. The Harness agent worker runs the SDK decision
 loop in a separate process and calls tools through the MCP bridge. The document plugin delegates
 retrieval and citations to the ordinary answer service. The opt-in weather plugin resolves public
-locations locally. Confirmed actions are bound to an already-saved assistant message.
+locations locally. Both run as distinct in-process MCP servers. The host discovers remote tools through Streamable HTTP and binds each function name to its configured connection and tool. Confirmed actions are bound to an already-saved assistant message.
+
+When enabled, `diagrams.create_diagram` validates a process graph in the API process. The agent can
+build the graph from the request, ordered source blocks or an owned saved parent. Ordered reading
+uses the stored `DocumentModel` after parsing and carries bounded continuation and coverage data.
+The host admits typed results, commits graph versions with their assistant message and replays
+completed keyed turns from PostgreSQL. The frontend renders the same graph from SSE or saved
+message metadata. Configured remote tools can reuse the diagram contract through an explicit
+connection-and-tool binding.
 
 ```mermaid
 flowchart LR
     subgraph Backend["KIRA API process · FastAPI"]
         API["Chat endpoint and SSE stream"] --> Turn["Chat turn coordinator · AgentChat"]
-        Tools["Tool executor · TurnTools"] --> Docs["Document plugin → AnswerQuestion"]
-        Tools --> Weather["Weather plugin · opt-in"]
+        Tools["Tool executor · TurnTools"] --> Docs["documents-server · ask_documents → AnswerQuestion"]
+        Tools --> Weather["weather-server · get_weather · opt-in"]
         Tools -->|Completed parts| Turn
         Turn -->|Answer and citations| API
     end
@@ -248,6 +260,7 @@ flowchart LR
     Worker <-->|Tool call and receipt via MCP bridge| Tools
     Worker <--> Model["Self-hosted LLM"]
     Worker -->|Completion| Turn
+    Tools <-->|Streamable HTTP| MCP["Configured read-only MCP servers"]
     Weather --> Provider["Open-Meteo forecast"]
     API --> DB["PostgreSQL"]
 ```

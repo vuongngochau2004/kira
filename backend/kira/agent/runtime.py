@@ -10,6 +10,7 @@ import tempfile
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import fields
 from pathlib import Path
 from typing import Literal
@@ -23,6 +24,8 @@ logger = logging.getLogger(__name__)
 ToolCall = Callable[[str, dict], Awaitable[dict]]
 BACKEND = Path(__file__).resolve().parents[2]
 FRAME_LIMIT = 512 * 1024
+# Inherited by tool dispatch tasks when the host starts its per-turn listener.
+remote_call_deadline: ContextVar[float | None] = ContextVar("remote_call_deadline", default=None)
 
 
 class HarnessError(RuntimeError):
@@ -36,7 +39,7 @@ class HarnessError(RuntimeError):
 class RemainingNotice(str):
     """A clarification or unavailable capability left over after host-rendered parts."""
 
-    status: Literal["unavailable", "clarification"] = "clarification"
+    status: Literal["unavailable", "clarification", "outline", "success"] = "clarification"
 
 
 def _completion(answer: str, calls: int) -> str:
@@ -48,12 +51,17 @@ def _completion(answer: str, calls: int) -> str:
     if (
         isinstance(value, dict)
         and set(value) == {"kind", "remaining"}
-        and value["kind"] in ("clarification", "limitation")
+        and value["kind"] in ("clarification", "limitation", "outline", "answer")
     ):
         text = value.get("remaining")
         if isinstance(text, str) and text.strip():
             notice = RemainingNotice(text.strip())
-            notice.status = "unavailable" if value["kind"] == "limitation" else "clarification"
+            notice.status = {
+                "limitation": "unavailable",
+                "clarification": "clarification",
+                "outline": "outline",
+                "answer": "success",
+            }[value["kind"]]
             return notice
     return fallback
 
@@ -71,6 +79,8 @@ class ToolHost:
         self.first_call: float | None = None
         self.last_receipt: float | None = None
         self.call_seconds = 0.0
+        self.calls_by_tool: dict[str, tuple[int, float]] = {}
+        self.tool_order: list[str] = []
 
     async def dispatch(self, request: dict) -> dict:
         if request.get("operation") == "list":
@@ -81,6 +91,7 @@ class ToolHost:
         args = request.get("arguments")
         if (
             request.get("operation") != "call"
+            or not isinstance(name, str)
             or name not in self.names
             or not isinstance(args, dict)
         ):
@@ -88,6 +99,7 @@ class ToolHost:
         if self.calls >= self.max_calls:
             return {"outcome": "unavailable", "reason": "tool_budget_exhausted"}
         self.calls += 1
+        self.tool_order.append(name)
         started = time.monotonic()
         if self.first_call is None:
             self.first_call = started
@@ -95,12 +107,20 @@ class ToolHost:
             return await self.call(name, args)
         finally:
             self.last_receipt = time.monotonic()
-            self.call_seconds += self.last_receipt - started
+            duration = self.last_receipt - started
+            self.call_seconds += duration
+            count, total = self.calls_by_tool.get(name, (0, 0.0))
+            self.calls_by_tool[name] = (count + 1, total + duration)
 
-    def timings(self, started: float) -> dict[str, int | None]:
+    def timings(self, started: float) -> dict:
         finished = time.monotonic()
         return {
             "tool_calls": self.calls,
+            "tool_order": self.tool_order,
+            "tool_timings": {
+                name: {"attempts": count, "execution_ms": round(seconds * 1000)}
+                for name, (count, seconds) in self.calls_by_tool.items()
+            },
             "elapsed_ms": round((finished - started) * 1000),
             "tools_ready_ms": round((self.first_listed - started) * 1000)
             if self.first_listed is not None
@@ -200,11 +220,19 @@ class Runtime:
         self.last_trace: dict = {}
 
     async def run(
-        self, question: str, history: list[dict], tools: list[dict], call: ToolCall
+        self,
+        question: str,
+        history: list[dict],
+        tools: list[dict],
+        call: ToolCall,
+        *,
+        context_data: str = "",
     ) -> str:
         settings = self.settings
         check_endpoint(settings)
         host = ToolHost(tools, call, settings.agent_max_tool_calls)
+        remote_names = {tool["function"]["name"] for tool in tools if tool.get("remote")}
+
         started = time.monotonic()
         trace: dict = {
             "model_calls": None,
@@ -212,8 +240,11 @@ class Runtime:
             "input_tokens": None,
             "output_tokens": None,
         }
+        timeout = settings.agent_turn_timeout_seconds
+        deadline = asyncio.get_running_loop().time() + timeout
+        budget = remote_call_deadline.set(deadline - min(5, timeout / 4))
         try:
-            async with asyncio.timeout(settings.agent_turn_timeout_seconds):
+            async with asyncio.timeout_at(deadline):
                 # sockaddr_un paths must fit on Linux and macOS, even with a long system TMPDIR.
                 with tempfile.TemporaryDirectory(prefix="kira-agent-", dir="/tmp") as root:
                     socket = str(Path(root) / "tools.sock")
@@ -221,8 +252,14 @@ class Runtime:
                         "root": root,
                         "socket": socket,
                         "question": question,
+                        "context_data": context_data,
                         "history": bound_history(history),
-                        "tools": {schema["name"]: schema["description"] for schema in host.schemas},
+                        "tools": {
+                            schema["name"]: ""
+                            if schema["name"] in remote_names
+                            else schema["description"]
+                            for schema in host.schemas
+                        },
                         "model": {f.name: getattr(settings, f.name) for f in fields(RelaySettings)},
                         "max_steps": settings.agent_max_steps,
                         "deadline": settings.agent_turn_timeout_seconds,
@@ -243,6 +280,7 @@ class Runtime:
             trace["failure_stage"] = exc.stage
             raise
         finally:
+            remote_call_deadline.reset(budget)
             trace.update(host.timings(started))
             self.last_trace = trace
             logger.info(

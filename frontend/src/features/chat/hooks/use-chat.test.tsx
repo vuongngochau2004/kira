@@ -138,7 +138,39 @@ describe('useChat first conversation', () => {
 
     await act(async () => { result.current.retryMessage() })
     await waitFor(() => expect(result.current.messages.some((message) => message.content === 'OK')).toBe(true))
-    expect(chatAPI.streamMessage).toHaveBeenCalledWith('Question', 'conversation-1', expect.anything())
+    expect(chatAPI.streamMessage).toHaveBeenCalledWith('Question', 'conversation-1', expect.anything(), expect.objectContaining({ client_turn_id: expect.any(String) }))
     expect(result.current.isRetryable).toBe(false)
   })
+})
+
+it('replays the same selection and request key after the stream loses its acknowledgement', async () => {
+  const conversation = {
+    id: 'conversation-1', user_id: 'user-1', title: null, source: 'web',
+    status: 'active', created_at: '', updated_at: '', messages: [],
+  }
+  useConversationStore.setState({ activeConversationId: conversation.id })
+  vi.mocked(conversationsAPI.get).mockResolvedValue(conversation)
+  vi.mocked(chatAPI.streamMessage)
+    .mockImplementationOnce(async function* () {
+      yield { type: 'status', data: { stage: 'generating' } }
+    })
+    .mockImplementationOnce(async function* () {
+      yield { type: 'token', data: { text: 'Saved graph' } }
+      yield { type: 'done', data: { conversation_id: 'conversation-1', message_id: 'saved' } }
+    })
+  const selection = {
+    document_ids: ['selected'],
+    diagram_parent: { message_id: 'original', version_id: 'parent' },
+  }
+
+  const { result } = renderHook(() => useChat(), { wrapper: QueryWrapper })
+  await waitFor(() => expect(conversationsAPI.get).toHaveBeenCalled())
+  await act(async () => { await result.current.sendMessage('Sửa sơ đồ', selection) })
+  expect(result.current.isRetryable).toBe(true)
+  const first = vi.mocked(chatAPI.streamMessage).mock.calls[0][3]
+  expect(first).toMatchObject(selection)
+  await act(async () => { result.current.retryMessage() })
+  await waitFor(() => expect(result.current.messages.find((message) => message.id === 'saved')?.content).toBe('Saved graph'))
+  expect(vi.mocked(chatAPI.streamMessage).mock.calls[1][3]).toEqual(first)
+  expect(result.current.messages).toHaveLength(2)
 })

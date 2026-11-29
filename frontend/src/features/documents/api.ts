@@ -8,7 +8,7 @@ export interface Document {
   file_size: number
   status: 'uploading' | 'processing' | 'completed' | 'failed' | string
   /** While processing: 'parsing' (reading/OCR) or 'indexing' (chunking/embedding) */
-  stage?: 'parsing' | 'indexing' | null
+  stage?: 'parsing' | 'ocr' | 'indexing' | null
   chunk_count?: number
   page_count?: number | null
   ocr_page_count?: number | null

@@ -69,10 +69,15 @@ async def _fail(
     vector_store: QdrantVectorStore,
     document_id: UUID,
     error: str,
+    *,
+    stage: str | None = None,
 ) -> StageResult:
     await _unindex(repository, vector_store, document_id)
     await repository.update_document_status(
-        document_id=document_id, status=DocumentStatus.FAILED.value, error_message=error[:1000]
+        document_id=document_id,
+        status=DocumentStatus.FAILED.value,
+        error_message=error[:1000],
+        stage=stage,
     )
     return StageResult(success=False, error=error)
 
@@ -107,9 +112,13 @@ class ParseDocument:
             document_id=document_id, status=DocumentStatus.PROCESSING.value, stage="parsing"
         )
         try:
-            model = await self._parse(document.storage_path, document.file_type)
+            model = await self._parse(document_id, document.storage_path, document.file_type)
             if not model.has_text:
-                return await self._fail(document_id, _no_text_reason(model))
+                return await self._fail(
+                    document_id,
+                    _no_text_reason(model),
+                    stage="ocr" if model.ocr_page_count else None,
+                )
             await self.storage.upload(
                 model_key(document.storage_path), model.to_json(), content_type="application/json"
             )
@@ -128,15 +137,22 @@ class ParseDocument:
         )
         return StageResult(success=True)
 
-    async def _fail(self, document_id: UUID, error: str) -> StageResult:
-        return await _fail(self.repository, self.vector_store, document_id, error)
+    async def _fail(
+        self, document_id: UUID, error: str, *, stage: str | None = None
+    ) -> StageResult:
+        return await _fail(self.repository, self.vector_store, document_id, error, stage=stage)
 
-    async def _parse(self, storage_path: str, file_type: str) -> DocumentModel:
+    async def _parse(self, document_id: UUID, storage_path: str, file_type: str) -> DocumentModel:
+        async def mark_ocr() -> None:
+            await self.repository.update_document_status(
+                document_id=document_id, status=DocumentStatus.PROCESSING.value, stage="ocr"
+            )
+
         data = await self.storage.download(storage_path)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / f"source.{file_type}"
             path.write_bytes(data)
-            return await parse_file(str(path), file_type.lower(), self.ocr)
+            return await parse_file(str(path), file_type.lower(), self.ocr, on_ocr=mark_ocr)
 
 
 def _point(

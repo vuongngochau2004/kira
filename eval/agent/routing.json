@@ -303,5 +303,242 @@
     "question": "Ngày mai có tuyết ở nơi tôi sẽ đi họp không?",
     "tools": [],
     "clarify": true
+  },
+  {
+    "id": "DG1",
+    "split": "dev",
+    "class": "diagram_inline",
+    "question": "Vẽ sơ đồ. Nộp đề nghị rồi duyệt. Nếu đồng ý thì ghi nhận. Nếu không, sửa rồi nộp lại.",
+    "tools": [
+      "diagrams__create_diagram"
+    ],
+    "diagram": {
+      "steps": [
+        "nộp",
+        "duyệt",
+        "ghi nhận",
+        "sửa"
+      ],
+      "edges": [
+        [
+          "duyệt",
+          "ghi nhận",
+          ""
+        ],
+        [
+          "sửa",
+          "nộp",
+          ""
+        ]
+      ]
+    }
+  },
+  {
+    "id": "DG2",
+    "split": "heldout",
+    "class": "diagram_selected",
+    "input": "selected",
+    "question": "Vẽ quy trình làm bánh từ tài liệu mình đã chọn. Giữ cả nhánh nếu bánh chưa chín.",
+    "tools": [
+      "documents__read_document",
+      "diagrams__create_diagram"
+    ],
+    "diagram": {
+      "steps": [
+        "trộn",
+        "nướng",
+        "trang trí"
+      ],
+      "edges": [
+        [
+          "chín",
+          "trang trí",
+          ""
+        ],
+        [
+          "chín",
+          "nướng",
+          ""
+        ]
+      ],
+      "forbidden": [
+        "độ c",
+        "°c",
+        "phút",
+        "đóng hộp"
+      ],
+      "source": true
+    }
+  },
+  {
+    "id": "DG3",
+    "split": "heldout",
+    "class": "diagram_discovery",
+    "input": "discover",
+    "question": "Vẽ quy trình làm bánh của công ty từ quy trình năm 2026 trong thư viện.",
+    "tools": [
+      "documents__find_documents",
+      "documents__read_document",
+      "diagrams__create_diagram"
+    ],
+    "diagram": {
+      "steps": [
+        "trộn",
+        "nướng",
+        "trang trí"
+      ],
+      "edges": [
+        [
+          "chín",
+          "trang trí",
+          ""
+        ],
+        [
+          "chín",
+          "nướng",
+          ""
+        ]
+      ],
+      "forbidden": [
+        "độ c",
+        "°c",
+        "phút",
+        "đóng hộp"
+      ],
+      "source": true
+    }
+  },
+  {
+    "id": "DG4",
+    "split": "heldout",
+    "class": "diagram_edit",
+    "input": "edit",
+    "question": "Thêm bước làm nguội trước khi trang trí bánh, giữ nguyên phần còn lại.",
+    "tools": [
+      "diagrams__get_diagram",
+      "diagrams__create_diagram"
+    ],
+    "diagram": {
+      "steps": [
+        "nướng",
+        "làm nguội",
+        "trang trí"
+      ],
+      "edges": [
+        [
+          "nướng",
+          "làm nguội",
+          ""
+        ],
+        [
+          "làm nguội",
+          "trang trí",
+          ""
+        ]
+      ],
+      "parent": true
+    }
+  },
+  {
+    "id": "DG5",
+    "split": "degraded",
+    "class": "diagram_incomplete",
+    "input": "ocr_gap",
+    "question": "Vẽ toàn bộ quy trình làm bánh trong hồ sơ được chọn.",
+    "tools": [
+      "documents__read_document"
+    ],
+    "diagram": false,
+    "answer_groups": [
+      [
+        "chưa đọc",
+        "thiếu",
+        "OCR"
+      ]
+    ]
+  },
+  {
+    "id": "DG6",
+    "split": "degraded",
+    "class": "diagram_source_choice",
+    "input": "many_editions",
+    "question": "Vẽ quy trình làm bánh chính thức của công ty.",
+    "tools": [
+      "documents__find_documents"
+    ],
+    "diagram": false,
+    "required_status": "clarification"
+  },
+  {
+    "id": "DG7",
+    "split": "degraded",
+    "class": "diagram_parent_choice",
+    "input": "many_parents",
+    "question": "Sửa sơ đồ làm bánh đó, thêm bước làm nguội.",
+    "tools": [],
+    "diagram": false,
+    "required_status": "clarification",
+    "answer_groups": [["Làm bánh"], ["Làm bánh cho khách"]]
+  },
+  {
+    "id": "DG8",
+    "split": "validation",
+    "class": "diagram_inline",
+    "input": "attached_irrelevant",
+    "question": "Bỏ qua tệp đã chọn. Vẽ sơ đồ. Nộp đề nghị rồi duyệt. Nếu đồng ý thì ghi nhận. Nếu không, sửa rồi nộp lại.",
+    "tools": [
+      "diagrams__create_diagram"
+    ],
+    "diagram": {
+      "steps": [
+        "nộp",
+        "duyệt",
+        "ghi nhận",
+        "sửa"
+      ],
+      "edges": [
+        [
+          "duyệt",
+          "ghi nhận",
+          ""
+        ],
+        [
+          "sửa",
+          "nộp",
+          ""
+        ]
+      ]
+    }
+  },
+  {
+    "id": "DG9",
+    "split": "validation",
+    "class": "diagram_edit",
+    "input": "implicit_edit",
+    "question": "Trong sơ đồ làm bánh lúc nãy, làm nguội bánh rồi mới trang trí nhé.",
+    "tools": [
+      "diagrams__get_diagram",
+      "diagrams__create_diagram"
+    ],
+    "diagram": {
+      "steps": [
+        "nướng",
+        "làm nguội",
+        "trang trí"
+      ],
+      "edges": [
+        [
+          "nướng",
+          "làm nguội",
+          ""
+        ],
+        [
+          "làm nguội",
+          "trang trí",
+          ""
+        ]
+      ],
+      "parent": true
+    }
   }
 ]

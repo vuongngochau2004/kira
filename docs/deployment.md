@@ -84,6 +84,78 @@ AGENT_PLUGINS=kira.agent.plugins.documents,kira.agent.plugins.weather
   that conversations saved by the candidate reopen with their citations. Pilot measurements and
   reproduction commands are in the [agent evaluation](../eval/agent/README.md).
 
+## Register an MCP server
+
+On the API deployment, set `MCP_SERVERS` to a JSON object. Each key is a connection ID
+chosen by the operator. The following example grants admins access to a catalog lookup.
+
+```dotenv
+MCP_SERVERS={"catalog":{"url":"https://catalog.internal/mcp","allowedTools":["lookup"],"roles":["admin"],"bearerEnv":"KIRA_MCP_CATALOG_TOKEN"}}
+```
+
+Supply the value of `KIRA_MCP_CATALOG_TOKEN` through the API process environment or its
+secret manager. Compose imports the deployment env file. A local process must export the
+referenced secret. Omit `bearerEnv` for a service that allows unauthenticated reads.
+Access is shared under this remote service credential across the configured roles and users;
+register data that everyone in those roles is entitled to read. Built-in documents use the
+current user's identity for each call. For bearer authentication use HTTPS, or loopback
+HTTP for local development. In production the existing egress checks also apply to MCP URLs.
+
+Restart the API to apply additions, renames or removals. The host initializes the configured
+connections concurrently and follows paginated tool discovery. It advertises approved tools
+only for the permitted roles. For the example above the host identifies the operation as
+`catalog__lookup`. The connection ID distinguishes tools with the same name across servers.
+Disabling or removing a connection does not affect already-saved conversations.
+
+Supported remote tools use Streamable HTTP, an object input schema, affirmative
+`readOnlyHint`, and text content in the result. Destructive tools are excluded. The host
+validates arguments against the advertised schema and checks the tool again at dispatch.
+Results are bounded text attributed to the connection. Only the trusted document adapter
+supplies page citations. Fresh discovery is cached by connection and credential; failed
+connections retry independently. On first discovery failure the server contributes no tools.
+If a previously discovered server is unavailable, its calls report an unavailable result.
+Each call opens a fresh MCP session. Use tools that can complete from their arguments and
+the connection credential without relying on session state from a previous call.
+
+For remote tools, the input schema and any declared output schema must describe an object.
+Nested objects and arrays, scalar types and enums, nullable fields, and basic numeric,
+length and size constraints are supported. Inline definitions are required. References,
+regular expressions, formats, conditionals and general schema unions are unsupported.
+The host skips individual incompatible tools. Tool definitions are limited to 32 KiB,
+schemas to 16 levels and 512 nodes, and text results to 65,536 characters.
+
+The built-in `documents-server` and optional `weather-server` run inside FastAPI. A chat
+tool call opens an MCP SDK session over memory streams with the authenticated turn context.
+Their native tools are `ask_documents` and `get_weather`; existing chat aliases are
+`documents` and `weather`. Use `AGENT_PLUGINS` above to enable these packaged workflows.
+FastAPI also serves the enabled resources at `POST /mcp/documents` and `POST /mcp/weather`
+using stateless Streamable HTTP, an existing KIRA access bearer and an active user account.
+Each request has its own user context. Browser origins, when present, must match
+`CORS_ORIGINS`. Expose these routes only to the clients allowed by the deployment.
+A separate read server needs only a connection entry. Rich result rendering and writes
+require explicit host support.
+
+
+### Process diagrams
+
+Enable the packaged diagrams tool alongside document Q&A in the chat deployment.
+
+```dotenv
+AGENT_PLUGINS=kira.agent.plugins.documents,kira.agent.plugins.diagrams
+```
+
+The web client renders process graphs locally using Mermaid. Build the frontend with Node.js 22.12 or later, as in the Docker image and frontend CI. A saved diagram remains readable after the plugin is disabled. The preview and tool errors retain a text fallback. The new graph and ordered reading operations are internal to chat.
+
+For an approved Streamable HTTP tool that returns a process graph, bind its native name to the versioned host contract on that connection.
+
+```dotenv
+MCP_SERVERS={"facilities":{"url":"https://facilities.internal/mcp","allowedTools":["map_route"],"roles":["admin"],"resultBindings":{"map_route":"diagram.v1"}}}
+```
+
+The tool returns MCP structured content with `kind: "diagram"`, `schema_version: 1` and a validated `graph` object. It should also return short readable text for clients or payloads that cannot display a graph. Keep tool schemas in the supported inline object subset. A connection without a type binding uses attributed literal text. Generic outbound tools are blocked once a turn is scoped to managed private source data or after those data enter model context.
+
+Selected documents use their stored parse and can be read while indexing runs. A detected scan shows OCR progress. Read the affected location again after processing finishes. Existing upload, reprocess and indexing settings apply.
+
 ## Offline machines
 
 Build the images on a connected machine (`docker compose --profile app build`), then move them with

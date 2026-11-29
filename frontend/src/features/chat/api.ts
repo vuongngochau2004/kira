@@ -1,5 +1,6 @@
 /** Chat API: SSE streaming client and conversations. */
 import { API_BASE, ApiError, fetchAPI } from '@/lib/api/http'
+import type { ChatSubmission } from '@/features/chat/types'
 import { z } from 'zod'
 import { preparedActionSchema, type PreparedAction } from '@/features/chat/answer-parts'
 
@@ -146,12 +147,14 @@ export const chatAPI = {
   streamMessage: (
     message: string,
     conversationId?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    submission?: ChatSubmission,
   ): AsyncGenerator<SSEChunk, void, unknown> => {
     const client = new SSEClient()
     return client.stream('/api/v1/chat/stream', {
       message,
       conversation_id: conversationId,
+      ...submission,
     }, signal)
   },
 }

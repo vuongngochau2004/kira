@@ -154,3 +154,67 @@ async def test_outage_does_not_turn_into_a_claim_of_absent_evidence():
     final = [e async for e in agent.stream("q", uuid4(), [])][-1].data
     assert [p["status"] for p in final["metadata"]["parts"]] == ["unavailable"]
     assert "Không có quy định" not in final["answer"]
+
+
+async def test_slow_remote_call_leaves_time_to_complete_a_mixed_turn():
+    from dataclasses import replace
+
+    from kira.agent.runtime import remote_call_deadline
+
+    async def slow(args, ctx):
+        await asyncio.Event().wait()
+
+    async def healthy(args, ctx):
+        return Part(plugin="documents", text="Office policy")
+
+    class MixedRuntime:
+        async def run(self, question, history, tools, call):
+            token = remote_call_deadline.set(asyncio.get_running_loop().time() + 0.03)
+            try:
+                assert (await call("remote", {"query": "?"}))["status"] == "unavailable"
+                assert (await call("documents", {"query": "?"}))["status"] == "success"
+                return ""
+            finally:
+                remote_call_deadline.reset(token)
+
+    agent = AgentChat(
+        Registry([plug("documents", healthy)]),
+        MixedRuntime(),
+        connections=lambda role: [
+            replace(plug("remote", slow), remote_schema=Lookup.model_json_schema())
+        ],
+    )
+    async with asyncio.timeout(2):
+        events = [event async for event in agent.stream("?", uuid4(), [])]
+    assert [p["status"] for p in events[-1].data["metadata"]["parts"]] == ["unavailable", "success"]
+
+
+async def test_large_remote_catalog_keeps_local_tools_and_dispatch_matches_advertisement(
+    monkeypatch,
+):
+    from dataclasses import replace
+
+    from kira.agent import service
+
+    async def local(args, ctx):
+        return Part(plugin="documents", text="Office policy")
+
+    class SelectLocal:
+        async def run(self, question, history, tools, call):
+            assert [t["function"]["name"] for t in tools] == ["documents", "small"]
+            with pytest.raises(ValueError, match="unavailable"):
+                await call("large", {"query": "?"})
+            await call("documents", {"query": "?"})
+            return ""
+
+    monkeypatch.setattr(service, "FRAME_LIMIT", 2048)
+    oversized = replace(
+        plug("large", local), description="x" * 2048, remote_schema=Lookup.model_json_schema()
+    )
+    agent = AgentChat(
+        Registry([plug("documents", local)]),
+        SelectLocal(),
+        connections=lambda role: [oversized, plug("small", local)],
+    )
+    events = [event async for event in agent.stream("?", uuid4(), [])]
+    assert events[-1].data["answer"] == "Office policy"

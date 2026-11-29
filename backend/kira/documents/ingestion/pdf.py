@@ -10,6 +10,7 @@ import math
 import re
 import statistics
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
 import pymupdf
@@ -120,13 +121,19 @@ def _is_scan(page: pymupdf.Page) -> bool:
 
 
 async def _parse_page(
-    page: pymupdf.Page, lines: list[TextLine], font_level: FontLevel, ocr: PaddleOCR
+    page: pymupdf.Page,
+    lines: list[TextLine],
+    font_level: FontLevel,
+    ocr: PaddleOCR,
+    on_ocr: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[Page, list[Block]]:
     number = page.number + 1
     width, height = page.rect.width, page.rect.height
     if not _is_scan(page) and not needs_ocr(" ".join(line.text for line in lines)):
         blocks = _text_layer_blocks(page, lines, number, font_level)
         return Page(number=number, width=width, height=height), blocks
+    if on_ocr is not None:
+        await on_ocr()
     try:
         blocks, result = await _ocr_blocks(page, number, ocr)
     except Exception as exc:
@@ -172,7 +179,9 @@ def mark_page_furniture(blocks: list[Block], pages: list[Page]) -> list[Block]:
     return marked
 
 
-async def parse_pdf(path: str, ocr: PaddleOCR) -> DocumentModel:
+async def parse_pdf(
+    path: str, ocr: PaddleOCR, *, on_ocr: Callable[[], Awaitable[None]] | None = None
+) -> DocumentModel:
     """Parse every page of the PDF at ``path``."""
     pages: list[Page] = []
     blocks: list[Block] = []
@@ -180,7 +189,9 @@ async def parse_pdf(path: str, ocr: PaddleOCR) -> DocumentModel:
         layers = [_page_lines(page) for page in pdf]
         font_level = _font_level([line for lines in layers for line in lines])
         for page, lines in zip(pdf, layers, strict=True):
-            parsed_page, page_blocks = await _parse_page(page, lines, font_level, ocr)
+            parsed_page, page_blocks = await _parse_page(page, lines, font_level, ocr, on_ocr)
+            if parsed_page.ocr_used:
+                on_ocr = None
             pages.append(parsed_page)
             blocks.extend(page_blocks)
     return DocumentModel(

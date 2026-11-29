@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from loguru import logger
 
+from kira.agent.mcp.router import create_builtin_router
 from kira.auth.router import router as auth_router
 from kira.chat.router import router as chat_router
 from kira.config import settings
@@ -13,7 +14,7 @@ from kira.core.errors import setup_exception_handlers
 from kira.core.health import log_startup_service_health
 from kira.core.logger import setup_logging
 from kira.db.session import close_db, init_db
-from kira.deps import agent_registry
+from kira.deps import agent_registry, mcp_connections
 from kira.documents.router import router as documents_router
 from kira.search.router import router as search_router
 
@@ -25,9 +26,14 @@ async def lifespan(app: FastAPI):
     agent_registry()
     await init_db()
     await log_startup_service_health()
-    yield
-    logger.info("Shutting down {}", settings.app_name)
-    await close_db()
+    connections = mcp_connections()
+    await connections.refresh()
+    try:
+        yield
+    finally:
+        await connections.close()
+        logger.info("Shutting down {}", settings.app_name)
+        await close_db()
 
 
 def create_app() -> FastAPI:
@@ -52,6 +58,7 @@ def create_app() -> FastAPI:
 
 def _setup_routes(app: FastAPI) -> None:
     """Mount the feature routers."""
+    app.include_router(create_builtin_router(settings.agent_plugins), prefix="/mcp")
     app.include_router(auth_router, prefix="/api/v1/auth", tags=["auth"])
     app.include_router(documents_router, prefix="/api/v1/documents", tags=["documents"])
     app.include_router(search_router, prefix="/api/v1/search", tags=["search"])

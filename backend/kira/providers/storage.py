@@ -38,7 +38,7 @@ class MinioStorage:
             self.bucket, key, io.BytesIO(data), length=len(data), content_type=content_type
         )
 
-    def _get(self, key: str) -> bytes:
+    def _get(self, key: str, max_bytes: int | None = None) -> bytes:
         try:
             response = self._client.get_object(self.bucket, key)
         except S3Error as exc:
@@ -46,7 +46,12 @@ class MinioStorage:
                 raise FileNotFoundError(f"{key} is not in bucket {self.bucket}") from exc
             raise
         try:
-            return response.read()
+            if max_bytes is None:
+                return response.read()
+            data = response.read(max_bytes + 1)
+            if len(data) > max_bytes:
+                raise ValueError("Stored object exceeds the byte limit")
+            return data
         finally:
             response.close()
             response.release_conn()
@@ -56,9 +61,9 @@ class MinioStorage:
     ) -> None:
         await asyncio.to_thread(self._put, key, data, content_type)
 
-    async def download(self, key: str) -> bytes:
+    async def download(self, key: str, *, max_bytes: int | None = None) -> bytes:
         """The object's bytes; ``FileNotFoundError`` when it does not exist."""
-        return await asyncio.to_thread(self._get, key)
+        return await asyncio.to_thread(self._get, key, max_bytes)
 
     async def delete(self, key: str) -> None:
         """Remove an object; removing a missing object is not an error."""

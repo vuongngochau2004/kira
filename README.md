@@ -45,7 +45,9 @@ real administrative documents need the OCR server.
 
 Every chat turn runs through DeepSeek Harness. The agent can answer directly or invoke installed
 workflows. The documents workflow returns answers with page citations. Administrators can also
-enable the weather workflow. [Configuration](docs/deployment.md#chat-workflows) · [Evaluation](eval/agent/README.md)
+enable the weather workflow. Add a compatible read-only MCP server to chat by setting
+`MCP_SERVERS` and restarting the API. Its text tools appear for the configured roles.
+[Register a server](docs/deployment.md#register-an-mcp-server) · [Configuration](docs/deployment.md#chat-workflows) · [Evaluation](eval/agent/README.md)
 
 ## Development
 

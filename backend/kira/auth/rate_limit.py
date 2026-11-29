@@ -61,10 +61,12 @@ def limit_ip_requests(scope: str, maximum: int, window_seconds: int) -> Callable
     return dependency
 
 
-def limit_user_requests(scope: str, maximum: int, window_seconds: int) -> Callable:
+def limit_user_requests(
+    scope: str, maximum: int, window_seconds: int, *, authenticate: Callable = get_current_user
+) -> Callable:
     """Create a request limit dependency keyed by authenticated user ID."""
 
-    async def dependency(current_user: User = Depends(get_current_user)) -> None:
+    async def dependency(current_user: User = Depends(authenticate)) -> None:
         await _check_limit(scope, f"user:{current_user.id}", maximum, window_seconds)
 
     return dependency

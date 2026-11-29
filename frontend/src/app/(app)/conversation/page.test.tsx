@@ -14,7 +14,7 @@ vi.mock('next/navigation', () => ({
 const parts = [
   { plugin: 'documents', status: 'success', text: 'Được hoàn tiền vé tàu [2].' },
   { plugin: 'weather', status: 'unavailable', text: 'Chưa lấy được dự báo cho Oslo.' },
-  { plugin: 'transit', status: 'success', text: 'Tuyến E đang hoạt động.', attribution: 'Bản tin ngày 27/11/2026' },
+  { plugin: 'transit', status: 'success', format: 'text', text: 'Tuyến E. ![map](https://example.invalid/map.png) [shelf](#source-2)', attribution: 'Bản tin ngày 27/11/2026' },
 ]
 const content = parts.map((part) => part.text).join('\n\n')
 const citation = {
@@ -74,6 +74,9 @@ it('shows tool progress and the same cited, partially successful answer live and
     expect(screen.getAllByText(parts[1].text)).toHaveLength(1)
     expect(screen.getByText('Tạm thời không khả dụng')).toBeVisible()
     expect(screen.getByText(parts[2].attribution!)).toBeVisible()
+    expect(screen.getByText(parts[2].text)).toBeVisible()
+    expect(screen.queryByRole('img', { name: 'map' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'shelf' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Xem nguồn 2' }))
     expect(useSourcesStore.getState()).toMatchObject({
       isOpen: true, activeSourceId: 'c7', sources: [{ page: 7, boxes: citation.boxes }],
@@ -88,6 +91,30 @@ it('shows tool progress and the same cited, partially successful answer live and
   await screen.findByText(legacy.content)
   assertAnswer()
   expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/chat/stream'))).toHaveLength(1)
+})
+
+it('keeps a remote result as plain text if the user stops before the parts arrive', async () => {
+  let stream!: ReadableStreamDefaultController<Uint8Array>
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/chat/stream')) {
+      return new Response(new ReadableStream({ start(controller) { stream = controller } }))
+    }
+    if (url.endsWith(conversationId)) return Response.json({ messages: [legacy] })
+    return Response.json({ total: 0, items: [] })
+  }))
+  mountPage()
+  await screen.findByText(legacy.content)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Tra tuyến tàu' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi câu hỏi' }))
+  await act(async () => {
+    const event = { type: 'token', data: { text: parts[2].text } }
+    stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`))
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Dừng trả lời' }))
+  expect(await screen.findByText('Đã dừng. Bản nháp chưa được lưu.')).toBeVisible()
+  expect(screen.getByText(parts[2].text)).toBeVisible()
+  expect(screen.queryByRole('img', { name: 'map' })).toBeNull()
+  stream.close()
 })
 
 it.each([

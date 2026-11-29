@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeepSeek Harness architecture</title>
+  <style>
+    :root { color-scheme: light; --ink: #2d3142; --paper: #f5f5f5; --muted: #4f5d75; --accent: #bf4520; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 Geist, system-ui, sans-serif; }
+    main { max-width: 1220px; margin: auto; padding: clamp(20px, 4vw, 56px); }
+    h1 { margin: 0; font: 500 clamp(36px, 5vw, 64px)/1.12 'Instrument Serif', Georgia, serif; }
+    header p { margin: 12px 0 26px; max-width: 80ch; }
+    h2 { font: 600 18px/1.3 Geist, system-ui, sans-serif; margin: 0 0 8px; }
+    section { padding: 18px 0; border-top: 1px solid #bfc0c0; }
+    section p { margin: 6px 0; }
+    code, .api { font-family: 'Geist Mono', ui-monospace, monospace; }
+    code { font-size: .9em; }
+    figure { margin: 14px 0 8px; }
+    .viewport { overflow-x: auto; }
+    svg { width: 100%; min-width: 810px; height: auto; display: block; }
+    svg text { fill: var(--ink); }
+    .box { fill: #fff; stroke: #657086; stroke-width: 1.3; rx: 6px; }
+    .focal { fill: #f8e8e2; stroke: var(--accent); stroke-width: 2; }
+    .name { font-weight: 600; font-size: 19px; }
+    .api { font-size: 14px; fill: var(--muted); }
+    .sub { font-size: 15px; fill: var(--muted); }
+    .wire { fill: none; stroke: var(--muted); stroke-width: 1.6; marker-end: url(#arrow); }
+    .both { marker-start: url(#arrow); }
+    figcaption { max-width: 90ch; margin-top: 14px; }
+    footer { border-top: 1px solid #bfc0c0; padding-top: 12px; display: flex; flex-wrap: wrap; gap: 10px 24px; font-size: 14px; }
+    a { color: #2e5aa8; text-underline-offset: 3px; }
+    @media print { main { max-width: none; padding: 0; } svg { min-width: 0; } figure { break-inside: avoid; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>DeepSeek Harness architecture</h1>
+    <p>Cordis mounts a tree of plugins that share services and typed events. The application interface, agent loop, model adapter, tools and session store all belong to that tree.</p>
+  </header>
+  <section>
+    <h2>How the runtime is assembled</h2>
+    <p><code>dsh --profile web</code> loads the <code>dsh-base</code> and <code>dsh-web-app</code> bundles, then applies the profile patch, home patch and command-line patches in that order.</p>
+    <p>The headless, SDK and ACP profiles use the same base with their own entry points. The <code>sdk-minimal</code> profile supplies its entire plugin tree in one bundle.</p>
+  </section>
+  <section>
+    <h2>How the plugins handle a turn</h2>
+    <figure>
+      <div class="viewport" tabindex="0" aria-label="Scrollable runtime diagram">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 448" role="img" aria-labelledby="deepseek-harness-architecture-title deepseek-harness-architecture-desc">
+          <title id="deepseek-harness-architecture-title">DeepSeek Harness runtime</title>
+          <desc id="deepseek-harness-architecture-desc">An application sends input to the agent loop, which assembles a prompt, derives history from the session log, streams a model response through an adapter and executes any requested tools.</desc>
+          <defs>
+            <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0 0 L8 4 L0 8 Z" fill="#4f5d75"/>
+            </marker>
+          </defs>
+          <rect x="1" y="1" width="1098" height="446" rx="8" fill="#eeeef0" stroke="#bfc0c0"/>
+          <text x="24" y="32" class="api">Cordis runtime</text>
+
+          <path class="wire both" d="M280 213 H395"/>
+          <path class="wire both" d="M695 213 H810"/>
+          <path class="wire both" d="M550 176 V116"/>
+          <path class="wire both" d="M445 270 V306 Q445 314 437 314 H193 Q185 314 185 322 V351"/>
+          <path class="wire both" d="M645 270 V306 Q645 314 653 314 H907 Q915 314 915 322 V351"/>
+
+          <g>
+            <rect class="box" x="395" y="40" width="300" height="76"/>
+            <text class="name" x="416" y="70">Prompt assembly</text>
+            <text class="api" x="416" y="95">ctx.systemPrompt</text>
+          </g>
+          <text class="sub" x="564" y="151">Instructions + tool schemas</text>
+          <g>
+            <rect class="box" x="25" y="176" width="255" height="94"/>
+            <text class="name" x="45" y="207">Application entry point</text>
+            <text class="sub" x="45" y="233">Web UI, SDK, ACP or headless</text>
+            <text class="api" x="45" y="254">ctx.agents</text>
+          </g>
+          <text class="sub" x="337" y="201" text-anchor="middle">Input / events</text>
+          <g>
+            <rect class="box focal" x="395" y="176" width="300" height="94"/>
+            <text class="name" x="416" y="207">Agent loop</text>
+            <text class="sub" x="416" y="233">Claims input and drives each step</text>
+            <text class="api" x="416" y="254">ctx.agentLoop</text>
+          </g>
+          <text class="sub" x="752" y="201" text-anchor="middle">Call / stream</text>
+          <g>
+            <rect class="box" x="810" y="176" width="265" height="94"/>
+            <text class="name" x="830" y="207">Model adapter</text>
+            <text class="sub" x="830" y="233">Calls the selected model provider</text>
+            <text class="api" x="830" y="254">ctx.llm</text>
+          </g>
+          <text class="sub" x="315" y="301" text-anchor="middle">Append events / read history</text>
+          <text class="sub" x="780" y="301" text-anchor="middle">Tool calls / results</text>
+          <g>
+            <rect class="box" x="25" y="351" width="375" height="77"/>
+            <text class="name" x="45" y="380">Session log</text>
+            <text class="sub" x="45" y="404">Append-only events feed model history and replay</text>
+          </g>
+          <g>
+            <rect class="box" x="700" y="351" width="375" height="77"/>
+            <text class="name" x="720" y="380">Tool registry and execution</text>
+            <text class="sub" x="720" y="404">Policy hooks guard calls to registered tools</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption>One step covers a model request and any tools it calls. If a tool result needs a follow-up or new input is pending, the loop starts another step. The Web UI can show live chunks while the session log retains the settled response.</figcaption>
+    </figure>
+  </section>
+  <footer>
+    <a href="https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md">Architecture and turn lifecycle</a>
+    <a href="https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/base/package.json">Base bundle</a>
+    <a href="https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/agent-loop/src/index.ts">Agent loop implementation</a>
+  </footer>
+</main>
+</body>
+</html>

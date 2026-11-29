@@ -45,12 +45,20 @@ class ScoredChunk:
     payload: dict[str, Any]
 
 
-def _search_filter(user_id: UUID | str, document_id: UUID | str | None) -> models.Filter:
+def _search_filter(
+    user_id: UUID | str, document_id: UUID | str | None, document_ids: list[UUID] | None = None
+) -> models.Filter:
     conditions = [models.FieldCondition(key="user_id", match=models.MatchValue(value=str(user_id)))]
     if document_id is not None:
         conditions.append(
             models.FieldCondition(
                 key="document_id", match=models.MatchValue(value=str(document_id))
+            )
+        )
+    if document_ids:
+        conditions.append(
+            models.FieldCondition(
+                key="document_id", match=models.MatchAny(any=[str(item) for item in document_ids])
             )
         )
     return models.Filter(must=conditions)
@@ -152,10 +160,11 @@ class QdrantVectorStore:
         limit: int,
         prefetch_limit: int,
         document_id: UUID | str | None = None,
+        document_ids: list[UUID] | None = None,
     ) -> list[ScoredChunk]:
         """Fuse dense and sparse candidates for an owner and optional document."""
         await self.ensure_collection()
-        scope = _search_filter(user_id, document_id)
+        scope = _search_filter(user_id, document_id, document_ids)
         prefetch = [models.Prefetch(query=dense, using=DENSE, limit=prefetch_limit, filter=scope)]
         if sparse.indices:
             prefetch.append(

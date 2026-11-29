@@ -56,3 +56,22 @@ describe('chat stream proxy', () => {
     expect(upstreamSignal?.aborted).toBe(true)
   })
 })
+
+it('forwards the exact resource selections and retry key', async () => {
+  const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
+    .mockResolvedValue(new Response('data: {}\n\n'))
+  vi.stubGlobal('fetch', fetchMock)
+  const request = {
+    message: 'Sửa sơ đồ',
+    conversation_id: 'conversation',
+    document_ids: ['chosen'],
+    diagram_parent: { message_id: 'saved', version_id: 'parent' },
+    client_turn_id: 'retry',
+  }
+  const response = await POST(new NextRequest('http://localhost/api/v1/chat/stream', {
+    method: 'POST',
+    body: JSON.stringify({ ...request, user_id: 'ignored' }),
+  }))
+  await response.text()
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual(request)
+})
