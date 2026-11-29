@@ -199,3 +199,18 @@ def test_short_articles_are_one_chunk_and_long_ones_split_by_clause() -> None:
 def test_a_document_without_articles_cannot_be_chunked_as_law() -> None:
     with pytest.raises(LegalParseError):
         legal_chunks(_model("Thông báo lịch họp."), "x", max_tokens=400)
+
+
+def test_a_section_heading_joins_the_path_instead_of_the_previous_article() -> None:
+    text = (
+        "Chương VII\nTHỜI GIỜ LÀM VIỆC\nMục 1. THỜI GIỜ LÀM VIỆC\nĐiều 105. Thời giờ\n1. Tám giờ.\n"
+        "Mục 2. THỜI GIỜ NGHỈ NGƠI\nĐiều 109. Nghỉ giữa giờ\n1. Ba mươi phút."
+    )
+
+    chunks, _ = legal_chunks(_model(text), "x", max_tokens=400)
+
+    assert [chunk.heading_path for chunk in chunks] == [
+        ["Chương VII. THỜI GIỜ LÀM VIỆC", "Mục 1. THỜI GIỜ LÀM VIỆC", "Điều 105. Thời giờ"],
+        ["Chương VII. THỜI GIỜ LÀM VIỆC", "Mục 2. THỜI GIỜ NGHỈ NGƠI", "Điều 109. Nghỉ giữa giờ"],
+    ]
+    assert "Mục 2" not in chunks[0].text
