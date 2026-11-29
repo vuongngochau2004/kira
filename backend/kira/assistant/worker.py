@@ -2,10 +2,11 @@
 
 import json
 import sys
+from collections.abc import Callable
+from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from kira.assistant.routing import diagram_route
 from kira.providers.harness_profile import scoped_profile
 from kira.providers.harness_transport import ModelTrace, RelaySettings, TurnPolicy, model_transport
 
@@ -116,6 +117,18 @@ def finish_error(events: list[dict]) -> str:
     return "OTHER"
 
 
+def route(job: dict) -> tuple[str | None, Callable | None]:
+    """Ask each capability's routing hint in turn; the first that applies guides the turn."""
+    for path in job["routes"]:
+        module, _, name = path.partition(":")
+        hint = getattr(import_module(module), name)(
+            job["question"], job.get("context_data", ""), job["tools"]
+        )
+        if hint != (None, None):
+            return hint
+    return None, None
+
+
 def run(job: dict) -> dict:
     model = RelaySettings(**job["model"])
     tools = job["tools"]
@@ -123,7 +136,7 @@ def run(job: dict) -> dict:
         f"- {name}: {description}" if description else f"- {name}"
         for name, description in tools.items()
     )
-    first, next_step = diagram_route(job["question"], job.get("context_data", ""), tools)
+    first, next_step = route(job)
     policy = TurnPolicy(
         tools=frozenset(f"mcp__kira__{name}" for name in tools),
         max_steps=job["max_steps"],

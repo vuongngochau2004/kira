@@ -10,8 +10,8 @@ import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
+from kira import deps
 from kira.assistant.events import AnswerEvent
-from kira.assistant.mcp import router
 from kira.auth import rate_limit
 from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.auth.security import create_access_token, create_refresh_token
@@ -67,7 +67,7 @@ async def test_mcp_http_binds_active_account_on_every_request_and_keeps_tools_se
             assert history == []
             yield AnswerEvent("final", {"answer": str(user_id), "sources": [], "citations": []})
 
-    monkeypatch.setattr(router, "answer_service", Answers)
+    monkeypatch.setattr(deps, "answer_service", Answers)
     monkeypatch.setattr(
         settings,
         "agent_plugins",
@@ -88,7 +88,7 @@ async def test_mcp_http_binds_active_account_on_every_request_and_keeps_tools_se
         assert lookups.count(str(uid)) >= 3
 
     token = create_access_token({"sub": str(second)})
-    monkeypatch.setattr(router, "answer_service", lambda: pytest.fail("Weather initialized RAG"))
+    monkeypatch.setattr(deps, "answer_service", lambda: pytest.fail("Weather initialized RAG"))
     async with session(app, "weather", token) as client:
         (tool,) = (await client.list_tools()).tools
         assert tool.name == "get_weather"
@@ -162,7 +162,7 @@ async def test_documents_http_returns_only_cited_passages(
         yield reply
 
     service = AnswerQuestion(search, SimpleNamespace(stream=stream), min_score=0.1)
-    monkeypatch.setattr(router, "answer_service", lambda: service)
+    monkeypatch.setattr(deps, "answer_service", lambda: service)
     monkeypatch.setattr(settings, "agent_plugins", "kira.capabilities.knowledge.plugin")
     async with session(create_app(), "documents", create_access_token({"sub": str(uid)})) as client:
         result = await client.call_tool("ask_documents", {"query": "Quy chế?"})

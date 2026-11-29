@@ -77,7 +77,7 @@ kira/
       search/      sparse.py (Vietnamese BM25 vectors), service.py (SearchDocuments), router (POST /search)
       comparison/  two-PDF comparison through its own Harness run (cli.py, harness.py, mcp_server.py)
     weather/       plugin.py (Open-Meteo, optional)
-    diagrams/      plugin.py (process diagram tool)
+    diagrams/      plugin.py (process diagram tool), routing.py (worker hints for diagram requests)
   evaluation/      cli.py (`make eval-docs`)
     knowledge/     golden.py (golden set + evidence matching), runner.py (per-question scoring),
                    judge.py (LLM judge), report.py (metrics), comparison.py
@@ -105,9 +105,10 @@ Enforced by `backend/tests/unit/test_architecture.py`:
 4. Interfaces (ABC/Protocol) only where several real implementations exist. None exist today; add the path to
    `INTERFACE_FILES` together with the second implementation. Tests use fakes or monkeypatch.
 5. `tests/unit/<x>/` must match a `kira/<x>/` folder.
-6. `kira/assistant/` never imports `kira.capabilities`; `kira.deps` and `AGENT_PLUGINS` connect them (e.g.
-   `TurnScope` gets the knowledge reader and readability check as callables). One named exception:
-   `assistant/mcp/router.py`, an HTTP entry point that publishes built-in capabilities.
+6. `kira/assistant/` never imports `kira.capabilities` and never names a capability's tool; `kira.deps` and
+   `AGENT_PLUGINS` connect them (e.g. `TurnScope` gets the knowledge reader as a callable, `deps.published_workflows`
+   lists what `/mcp/*` serves). A capability declares its behaviour on its `Plugin` (`context_kind`,
+   `private_results`, `route`) and its in-process MCP server as a `BuiltinServer`.
 7. `capabilities/<x>/` does not import another capability (only `capabilities/services.py`).
 8. `kira/core/` imports nothing from `kira` except `kira.config`: no providers, features or wiring.
 

@@ -110,7 +110,8 @@ def fixture_registry(case: dict, calls: list[dict]) -> Registry:
 
     plugins = [
         bind_builtin(
-            "documents", replace(documents.create_workflow(services.answer), handler=document)
+            documents.SERVER,
+            replace(documents.create_workflow(services.answer), handler=document),
         ),
         replace(weather_plugin, handler=forecast),
     ]

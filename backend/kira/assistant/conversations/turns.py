@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
 from uuid import UUID, uuid5
 
@@ -104,14 +105,14 @@ async def diagram_candidates(
     return dict(candidates[:CANDIDATE_LIMIT]), len(candidates) > CANDIDATE_LIMIT
 
 
-def contains_managed_history(messages: list[Message]) -> bool:
+def contains_managed_history(messages: list[Message], private_plugins: Collection[str]) -> bool:
     for message in messages:
         metadata = message.meta_data or {}
         if (
             message.sources
             or metadata.get("managed_private_context")
             or any(
-                isinstance(part, dict) and part.get("plugin") == "documents"
+                isinstance(part, dict) and part.get("plugin") in private_plugins
                 for part in metadata.get("parts", [])
             )
         ):

@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 CREATE = "diagrams__create_diagram"
 GET = "diagrams__get_diagram"
+# The knowledge capability's ordered-reading tools, named as the model sees them.
 READ = "documents__read_document"
 FIND = "documents__find_documents"
 

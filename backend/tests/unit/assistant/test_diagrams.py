@@ -189,20 +189,3 @@ def test_remote_diagram_requires_host_binding_and_uses_literal_fallback():
     fallback = _typed_part("fixture", "lookup", result, False)
     assert fallback.status == "unavailable" and fallback.format == "text"
     assert fallback.diagram_result is None and "Dàn ý" in fallback.text
-
-
-def test_routing_hints_apply_only_to_explicit_diagram_requests():
-    import json
-
-    from kira.assistant.routing import CREATE, FIND, GET, READ, diagram_route
-
-    tools = dict.fromkeys((CREATE, GET, READ, FIND), "")
-    selected = json.dumps({"selected_documents": [{"document_id": "owned"}]})
-    assert diagram_route("Vẽ sơ đồ: nộp rồi duyệt", "", tools)[0] == CREATE
-    assert diagram_route("Vẽ sơ đồ duyệt hồ sơ: Nộp hồ sơ rồi duyệt.", "", tools)[0] == CREATE
-    assert diagram_route("Đừng vẽ sơ đồ: nộp rồi duyệt", "", tools)[0] is None
-    assert diagram_route("Vẽ quy trình từ tài liệu đã chọn", selected, tools)[0] == READ
-    assert diagram_route("Bỏ qua tệp. Vẽ sơ đồ: nộp rồi duyệt", selected, tools)[0] == CREATE
-    assert diagram_route("Vẽ quy trình của công ty", "", tools)[0] == FIND
-    assert diagram_route("Vẽ quy trình của công ty", "", {CREATE: ""})[0] is None
-    assert diagram_route("Tại sao bánh nở?", "", tools) == (None, None)

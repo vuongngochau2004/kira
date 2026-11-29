@@ -32,7 +32,13 @@ class Plugin:
     remote_schema: dict | None = None
     native_name: str | None = None
     diagram_basis: bool = False
-    context_kind: Literal["document", "diagram"] | None = None
+    # Host context tools, advertised only when the turn scope has that context:
+    # "document" reads selected or discovered files, "document_search" discovers files.
+    context_kind: Literal["document", "document_search", "diagram"] | None = None
+    # Results carry the owner's private content, so later remote calls in the turn are refused.
+    private_results: bool = False
+    # Module-level hint for the Harness worker: (question, context_data, tools) -> (first, next).
+    route: Callable[..., tuple[str | None, Callable | None]] | None = None
 
     def validate_arguments(self, arguments: dict) -> BaseModel:
         if self.remote_schema is not None:
@@ -48,6 +54,11 @@ class Plugin:
             schema["additionalProperties"] = False
         return {
             **({"remote": True} if self.remote_schema is not None else {}),
+            **(
+                {"route": f"{self.route.__module__}:{self.route.__qualname__}"}
+                if self.route
+                else {}
+            ),
             "type": "function",
             "function": {
                 "name": self.name,
@@ -94,6 +105,9 @@ class Registry:
             except Exception as exc:
                 raise ValueError(f"Cannot initialize agent plugin {name}") from exc
         return cls(plugins)
+
+    def private_names(self) -> set[str]:
+        return {name for name, plugin in self._plugins.items() if plugin.private_results}
 
     def authorized(self, role: str) -> dict[str, Plugin]:
         return {name: plugin for name, plugin in self._plugins.items() if role in plugin.roles}

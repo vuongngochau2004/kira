@@ -53,7 +53,7 @@ async def test_documents_connections_bind_owner_and_history_outside_tool_schema(
     plugin = documents.create_workflow(AnswerQuestion(search, llm, min_score=0.1))
 
     async def ask(context):
-        async with builtin_session("documents", plugin, context) as session:
+        async with builtin_session(documents.SERVER, plugin, context) as session:
             (tool,) = (await session.list_tools()).tools
             assert tool.name == "ask_documents" and tool.annotations.readOnlyHint
             assert set(tool.inputSchema["properties"]) == {"query"}
@@ -68,7 +68,7 @@ async def test_documents_connections_bind_owner_and_history_outside_tool_schema(
             assert not result.isError
             wire = result.structuredContent
             assert set(wire) == {"answer", "status", "citations", "sources", "summary"}
-            part = builtin_part("documents", "documents", wire)
+            part = builtin_part(documents.SERVER, "documents", wire)
             hit = hits[context.user_id]
             assert part.text == part.summary == f"{context.history[0]['content']} [1]."
             assert part.evidence == [asdict(hit)]  # evidence crosses MCP as JSON
@@ -84,7 +84,7 @@ async def test_documents_connections_bind_owner_and_history_outside_tool_schema(
 
 async def test_documents_permissions_apply_to_discovery_and_direct_call():
     plugin = replace(documents.create_workflow(None), roles=("admin",))
-    async with builtin_session("documents", plugin, turn()) as session:
+    async with builtin_session(documents.SERVER, plugin, turn()) as session:
         assert (await session.list_tools()).tools == []
         denied = await session.call_tool(
             "ask_documents", {"query": "policy"}, meta={"role": "admin"}
@@ -96,7 +96,7 @@ async def test_documents_permissions_apply_to_discovery_and_direct_call():
 async def test_upstream_failure_is_an_mcp_error_without_private_context():
     search = SimpleNamespace(execute=AsyncMock(side_effect=RuntimeError("private backend address")))
     plugin = documents.create_workflow(AnswerQuestion(search, None, min_score=0.1))
-    async with builtin_session("documents", plugin, replace(turn(), history=[])) as session:
+    async with builtin_session(documents.SERVER, plugin, replace(turn(), history=[])) as session:
         result = await session.call_tool("ask_documents", {"query": "policy"})
         assert result.isError
         assert result.content[0].text == "Workflow unavailable"
@@ -121,13 +121,13 @@ async def test_weather_returns_attributed_forecast_and_only_sends_provider_param
             transport=httpx.MockTransport(forecast), **kwargs
         ),
     )
-    bound = bind_builtin("weather", plugin)
+    bound = bind_builtin(weather.SERVER, plugin)
     assert bound.validate_arguments({"location": "Oslo"}).model_dump() == {
         "location": "Oslo",
         "when": "current",
     }
     context = turn()
-    async with builtin_session("weather", plugin, context) as session:
+    async with builtin_session(weather.SERVER, plugin, context) as session:
         (tool,) = (await session.list_tools()).tools
         assert tool.name == "get_weather" and tool.annotations.readOnlyHint
         assert set(tool.inputSchema["properties"]) == {"location", "when"}
@@ -136,7 +136,7 @@ async def test_weather_returns_attributed_forecast_and_only_sends_provider_param
         result = await session.call_tool("get_weather", {"location": "Oslo", "when": "current"})
         assert not result.isError
         assert set(result.structuredContent) == {"forecast", "status", "attribution"}
-        part = builtin_part("weather", "weather", result.structuredContent)
+        part = builtin_part(weather.SERVER, "weather", result.structuredContent)
         assert part.status == "success"
         assert part.attribution == "Open-Meteo"
         assert "Oslo" in part.text and "4 °C" in part.text
@@ -164,7 +164,7 @@ async def test_bound_alias_keeps_schema_and_propagates_cancellation_to_workflow(
             stopped.set()
 
     plugin = replace(documents.create_workflow(None), handler=blocking, roles=("admin",))
-    bound = bind_builtin("documents", plugin, name="handbooks")
+    bound = bind_builtin(documents.SERVER, plugin, name="handbooks")
     assert bound.name == "handbooks"
     assert bound.roles == plugin.roles
     assert bound.label == plugin.label

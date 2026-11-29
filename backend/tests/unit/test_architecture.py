@@ -17,17 +17,6 @@ DEPS_CONSUMERS = {"main.py", "router.py", "sse.py", "dependencies.py", "tasks.py
 # None exist today; add a path here together with the second implementation.
 INTERFACE_FILES: set[str] = set()
 
-# The assistant core never imports a capability; kira.deps and AGENT_PLUGINS connect them.
-CORE_EXCEPTIONS = {
-    # HTTP entry point that publishes the built-in capabilities; it wires like kira.deps.
-    "assistant/mcp/router.py": {
-        "kira.capabilities.knowledge",
-        "kira.capabilities.knowledge.plugin",
-        "kira.capabilities.weather",
-        "kira.capabilities.weather.plugin",
-    },
-}
-
 
 def _sources() -> list[Path]:
     return [
@@ -115,11 +104,10 @@ def test_assistant_core_does_not_import_capabilities() -> None:
         rel = _rel(p)
         if not rel.startswith("assistant/"):
             continue
-        allowed = CORE_EXCEPTIONS.get(rel, set())
         offenders += [
             f"{rel}: {m}"
             for m in sorted(_imported_modules(p))
-            if m not in allowed and _imports_package(m, "kira.capabilities")
+            if _imports_package(m, "kira.capabilities")
         ]
     assert offenders == [], "share contracts through kira.assistant; wire capabilities in kira.deps"
 
@@ -152,3 +140,19 @@ def test_core_depends_only_on_settings() -> None:
         and not _imports_package(m, "kira.config")
     ]
     assert offenders == [], "core/ is the bottom layer: technical helpers that read only settings"
+
+
+def test_assistant_core_names_no_capability_tool() -> None:
+    # Capabilities declare behaviour on their Plugin (context_kind, private_results, route);
+    # the core must not special-case a tool by name such as "documents__read_document".
+    tool_name = re.compile(r"(?!mcp__)[a-z][a-z0-9]*__[a-z0-9_]+")
+    offenders = [
+        f"{_rel(p)}:{node.lineno}: {node.value}"
+        for p in _sources()
+        if _rel(p).startswith("assistant/")
+        for node in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and tool_name.fullmatch(node.value)
+    ]
+    assert offenders == [], "declare the behaviour on the capability's Plugin instead"

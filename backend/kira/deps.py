@@ -20,14 +20,16 @@ from kira.assistant.conversations.turns import (
     diagram_candidates,
 )
 from kira.assistant.diagrams import DiagramReference
+from kira.assistant.mcp.builtin import BuiltinServer
 from kira.assistant.mcp.client import MCPConnections
-from kira.assistant.registry import Registry
+from kira.assistant.registry import Plugin, Registry
 from kira.assistant.runtime import Runtime
 from kira.assistant.scope import TurnScope
 from kira.assistant.service import AgentChat
 from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.auth.security import hash_password, verify_password
 from kira.auth.service import IdentityService
+from kira.capabilities.knowledge import plugin as knowledge_plugin
 from kira.capabilities.knowledge.answer import AnswerQuestion
 from kira.capabilities.knowledge.documents.cancel import CancelDocument
 from kira.capabilities.knowledge.documents.delete import DeleteDocument
@@ -45,6 +47,7 @@ from kira.capabilities.knowledge.documents.repository import DocumentRepository
 from kira.capabilities.knowledge.documents.upload import UploadDocument
 from kira.capabilities.knowledge.search.service import SearchDocuments
 from kira.capabilities.services import Services
+from kira.capabilities.weather import plugin as weather_plugin
 from kira.config import settings
 from kira.db.models import Document
 from kira.db.session import async_session_factory
@@ -211,6 +214,22 @@ def agent_registry() -> Registry:
     return Registry.load(settings.agent_plugins, Services(settings, answer_service()))
 
 
+def published_workflows() -> tuple[tuple[str, BuiltinServer, Callable[[], Plugin]], ...]:
+    """Built-in capabilities served over MCP HTTP when their module is in AGENT_PLUGINS."""
+    return (
+        (
+            knowledge_plugin.__name__,
+            knowledge_plugin.SERVER,
+            lambda: knowledge_plugin.create_workflow(answer_service()),
+        ),
+        (
+            weather_plugin.__name__,
+            weather_plugin.SERVER,
+            lambda: weather_plugin.create_workflow(settings),
+        ),
+    )
+
+
 def chat_service(role: str, conversation_id: UUID | None) -> AgentChat:
     return AgentChat(
         agent_registry(),
@@ -260,7 +279,7 @@ async def chat_turn_scope(
         parents,
         selected_parent,
         check_readable=ensure_readable,
-        private_history=contains_managed_history(messages),
+        private_history=contains_managed_history(messages, agent_registry().private_names()),
         more_parents=more,
         history=message_history(messages),
     )
