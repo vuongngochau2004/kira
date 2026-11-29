@@ -10,7 +10,7 @@ from docx.text.paragraph import Paragraph
 
 from kira.capabilities.knowledge.documents.ingestion.headings import heading_level
 from kira.capabilities.knowledge.documents.ingestion.model import Block, BlockKind, DocumentModel
-from kira.core.text import normalize_text
+from kira.capabilities.knowledge.text import normalize_text
 
 _LIST_MARKER = re.compile(r"^([-+•–*]\s|[a-zđ]\)\s|\d+[.)]\s)")
 _MD_HEADING = re.compile(r"^(#{1,6})\s+(.+)$")

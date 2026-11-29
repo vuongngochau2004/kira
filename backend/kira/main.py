@@ -13,10 +13,10 @@ from kira.capabilities.knowledge.search.router import router as search_router
 from kira.config import settings
 from kira.core.cors import setup_cors
 from kira.core.errors import setup_exception_handlers
-from kira.core.health import log_startup_service_health
 from kira.core.logger import setup_logging
 from kira.db.session import close_db, init_db
 from kira.deps import agent_registry, mcp_connections
+from kira.health import log_startup_service_health
 
 
 @asynccontextmanager
