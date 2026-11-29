@@ -35,8 +35,10 @@ from kira.capabilities.knowledge.documents.ingest import IndexDocument, ParseDoc
 from kira.capabilities.knowledge.documents.pages import DocumentPages
 from kira.capabilities.knowledge.documents.reading import (
     MAX_MODEL_BYTES,
+    PinnedReadings,
     ReadUnavailableError,
     StoredReading,
+    ensure_readable,
     load_stored_model,
 )
 from kira.capabilities.knowledge.documents.repository import DocumentRepository
@@ -253,10 +255,11 @@ async def chat_turn_scope(
     return TurnScope(
         selected,
         lookup,
-        load,
+        PinnedReadings(load).read,
         find,
         parents,
         selected_parent,
+        check_readable=ensure_readable,
         private_history=contains_managed_history(messages),
         more_parents=more,
         history=message_history(messages),

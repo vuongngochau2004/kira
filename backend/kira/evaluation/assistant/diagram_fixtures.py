@@ -11,7 +11,11 @@ from kira.capabilities.knowledge.documents.ingestion.model import (
     DocumentModel,
     Page,
 )
-from kira.capabilities.knowledge.documents.reading import StoredReading
+from kira.capabilities.knowledge.documents.reading import (
+    PinnedReadings,
+    StoredReading,
+    ensure_readable,
+)
 from kira.db.models import Document
 
 SOURCE_ID = UUID("4d2fd8d0-d4eb-44c5-9950-f708c038cce4")
@@ -105,4 +109,12 @@ def fixture_scope(case: dict, user: UUID) -> TurnScope:
             return list(files)
         return [SOURCE_ID]
 
-    return TurnScope(selected, lookup, load, find, parents, parent)
+    return TurnScope(
+        selected,
+        lookup,
+        PinnedReadings(load).read,
+        find,
+        parents,
+        parent,
+        check_readable=ensure_readable,
+    )

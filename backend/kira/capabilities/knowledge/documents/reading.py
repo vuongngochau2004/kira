@@ -2,10 +2,12 @@
 
 import asyncio
 import hashlib
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from uuid import UUID
 
 from kira.assistant.errors import ContextUnavailableError
-from kira.assistant.sources import SourceRange
+from kira.assistant.sources import OrderedEntry, SourceRange, SourceRead
 from kira.capabilities.knowledge.documents.ingest import model_key
 from kira.capabilities.knowledge.documents.ingestion.model import BlockKind, DocumentModel
 from kira.constants import DocumentStatus
@@ -17,14 +19,6 @@ MAX_MODEL_BYTES = 16 * 1024 * 1024
 
 class ReadUnavailableError(ContextUnavailableError):
     """A safe message for the owner about the current reading state."""
-
-
-@dataclass(frozen=True)
-class OrderedEntry:
-    location: int
-    block_id: str
-    kind: str
-    text: str
 
 
 @dataclass(frozen=True)
@@ -56,6 +50,31 @@ class StoredReading:
             and (page.error or (page.ocr_used and page.number not in covered_pages))
         ]
         return entries, gaps
+
+
+class PinnedReadings:
+    """Read ranges of each document from one stored snapshot for the whole turn."""
+
+    def __init__(self, load: Callable[[Document], Awaitable[StoredReading]]):
+        self.load = load
+        self._snapshots: dict[UUID, StoredReading] = {}
+
+    async def read(self, document: Document, span: SourceRange | None) -> SourceRead:
+        if document.id not in self._snapshots:
+            try:
+                self._snapshots[document.id] = await self.load(document)
+            except (FileNotFoundError, ValueError, TypeError, KeyError) as exc:
+                raise ReadUnavailableError("Bản nội dung đã đọc không khả dụng.") from exc
+        snapshot = self._snapshots[document.id]
+        if not snapshot.location_count:
+            raise ReadUnavailableError("Tài liệu đã chọn không có nội dung đọc được.")
+        scope = span or SourceRange(
+            unit="page" if snapshot.model.paginated else "block",
+            start=1,
+            end=snapshot.location_count,
+        )
+        entries, gaps = snapshot.entries(scope)
+        return SourceRead(snapshot.digest, scope, entries, gaps)
 
 
 def ensure_readable(document: Document) -> None:
