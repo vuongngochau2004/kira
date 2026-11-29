@@ -6,7 +6,7 @@ from threading import Thread
 
 import pytest
 
-from kira.comparison import harness
+from kira.capabilities.knowledge.comparison import harness
 from kira.config import settings
 from kira.providers.harness_transport import model_transport
 
@@ -14,10 +14,10 @@ pytestmark = pytest.mark.integration
 
 
 def test_sdk_continues_from_scoped_stdio_result(tmp_path, monkeypatch):
-    package = tmp_path / "kira" / "comparison"
+    package = tmp_path / "kira" / "capabilities" / "knowledge" / "comparison"
     package.mkdir(parents=True)
-    (package.parent / "__init__.py").touch()
-    (package / "__init__.py").touch()
+    for parent in (package, package.parent, package.parent.parent, tmp_path / "kira"):
+        (parent / "__init__.py").touch()
     (package / "mcp_server.py").write_text("""
 from mcp.server.fastmcp import FastMCP
 server = FastMCP("kira")

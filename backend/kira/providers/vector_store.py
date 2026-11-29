@@ -117,7 +117,7 @@ class QdrantVectorStore:
         if dense is None or sparse is None or dense.size != self._dense_size:
             raise CollectionSchemaError(
                 f"Qdrant collection '{self._collection}' has an old layout; run "
-                "`python -m kira.documents.cli reindex --recreate` to rebuild it"
+                "`python -m kira.capabilities.knowledge.documents.cli reindex --recreate` to rebuild it"
             )
 
     async def upsert(self, documents: list[VectorDocument]) -> None:

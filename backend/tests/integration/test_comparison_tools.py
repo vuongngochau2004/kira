@@ -8,10 +8,10 @@ from uuid import UUID
 
 import pytest
 
-from kira.comparison.evidence import validate_result
+from kira.capabilities.knowledge.comparison.evidence import validate_result
 from kira.db.session import async_session_factory
 from kira.deps import document_pages_service, document_repository
-from kira.evaluation.comparison import EDITION_A, EDITION_B
+from kira.evaluation.knowledge.comparison import EDITION_A, EDITION_B
 
 pytestmark = pytest.mark.integration
 
@@ -28,7 +28,7 @@ async def test_selected_pair_over_stdio(tmp_path):
     backend = Path(__file__).resolve().parents[2]
     params = mcp.StdioServerParameters(
         command=sys.executable,
-        args=["-m", "kira.comparison.mcp_server"],
+        args=["-m", "kira.capabilities.knowledge.comparison.mcp_server"],
         cwd=str(backend),
         env={**os.environ, "KIRA_COMPARE_LEDGER": str(ledger)},
     )

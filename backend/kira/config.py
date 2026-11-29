@@ -7,7 +7,7 @@ from typing import Annotated
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from kira.agent.mcp.config import RemoteServer
+from kira.assistant.mcp.config import RemoteServer
 from kira.core.egress import external_services
 
 # Repository root (backend/kira/config.py -> repo). The .env file lives here.
@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     celery_health_timeout_seconds: float = 1.0
 
     # ----- Chat capabilities -----
-    agent_plugins: str = "kira.agent.plugins.documents"
+    agent_plugins: str = "kira.capabilities.knowledge.plugin"
     mcp_servers: dict[Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{1,64}$")], RemoteServer] = (
         Field(
             default_factory=dict,

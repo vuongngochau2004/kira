@@ -14,10 +14,10 @@ from mcp import types
 from mcp.server.fastmcp import FastMCP
 
 from kira import deps
+from kira.assistant.conversations import sse
+from kira.assistant.conversations.router import limit_chat_request
 from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.auth.security import create_access_token
-from kira.chat import sse
-from kira.chat.router import limit_chat_request
 from kira.config import Settings, settings
 from kira.db.models import User
 from kira.db.session import get_session
@@ -67,7 +67,9 @@ async def chat_client(monkeypatch, catalog_url, model_settings):
         monkeypatch.setattr(settings, key, getattr(model_settings, key))
     monkeypatch.setattr(settings, "jwt_secret_key", "test-only-harness-chat-signing-key")
     monkeypatch.setattr(
-        settings, "agent_plugins", "kira.agent.plugins.documents,kira.agent.plugins.weather"
+        settings,
+        "agent_plugins",
+        "kira.capabilities.knowledge.plugin,kira.capabilities.weather.plugin",
     )
     users = {role: User(id=uuid4(), role=role) for role in ("admin", "user")}
     by_id = {str(user.id): user for user in users.values()}

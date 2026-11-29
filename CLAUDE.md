@@ -58,18 +58,27 @@ kira/
   providers/       embedding.py (TEI), rerank.py (TEI), llm.py (OpenAI-compatible), ocr.py (OCR server client), storage.py (MinIO),
                    vector_store.py (Qdrant: dense + sparse named vectors, hybrid RRF query)
   auth/            login/register/JWT cookie/rate limit
-  documents/       upload.py, delete.py, cancel.py, pages.py (page info, page images, original file),
-                   ingest.py (ParseDocument, IndexDocument), tasks.py, cli.py (reindex), schemas.py (errors)
-    ingestion/     model.py (DocumentModel), pdf.py, office.py, layout.py, headings.py, quality.py, chunk.py
-  search/          sparse.py (Vietnamese BM25 vectors), service.py (SearchDocuments), router (POST /search)
-  chat/            answer.py (AnswerQuestion workflow), citations.py (marker check), prompts.py, sse.py,
-                   router (conversation CRUD + stream), messages.py (persistence), repository, history
-  agent/           service.py (chat turn), runtime.py and worker.py (isolated Harness), registry.py,
-                   mcp_bridge.py (worker stdio entry point), plugins/ (packaged workflows)
+  assistant/       THE CORE, never imports capabilities/: service.py (chat turn), runtime.py and worker.py
+                   (isolated Harness), registry.py (plugins from AGENT_PLUGINS), scope.py (turn authority),
+                   diagrams.py (host-owned diagram versions), mcp_bridge.py (worker stdio entry point),
+                   plugin SDK: schemas.py, events.py, citations.py ([n] grammar), errors.py, sources.py
+    conversations/ router (conversation CRUD + stream), sse.py, messages.py (persistence), repository,
+                   history, turns
     mcp/           builtin.py (in-process servers), router.py (HTTP endpoints), client.py (outbound
                    connections and tool discovery), config.py and schema.py (registration and validation)
-  evaluation/      golden.py (golden set + evidence matching), runner.py (per-question scoring),
-                   judge.py (LLM judge), report.py (metrics), cli.py (`make eval-docs`)
+  capabilities/    one package per capability; services.py is what every plugin factory receives
+    knowledge/     document Q&A: plugin.py, answer.py (AnswerQuestion), citations.py (marker check), prompts.py
+      documents/   upload.py, delete.py, cancel.py, pages.py (page info, page images, original file),
+                   reading.py, ingest.py (ParseDocument, IndexDocument), tasks.py, cli.py (reindex), schemas.py
+        ingestion/ model.py (DocumentModel), pdf.py, office.py, layout.py, headings.py, quality.py, chunk.py
+      search/      sparse.py (Vietnamese BM25 vectors), service.py (SearchDocuments), router (POST /search)
+      comparison/  two-PDF comparison through its own Harness run (cli.py, harness.py, mcp_server.py)
+    weather/       plugin.py (Open-Meteo, optional)
+    diagrams/      plugin.py (process diagram tool)
+  evaluation/      cli.py (`make eval-docs`)
+    knowledge/     golden.py (golden set + evidence matching), runner.py (per-question scoring),
+                   judge.py (LLM judge), report.py (metrics), comparison.py
+    assistant/     agent_routing.py (tool routing eval), diagram_fixtures.py
 ```
 
 Every feature uses the same file names where they apply:
@@ -93,9 +102,10 @@ Enforced by `backend/tests/unit/test_architecture.py`:
 4. Interfaces (ABC/Protocol) only where several real implementations exist. None exist today; add the path to
    `INTERFACE_FILES` together with the second implementation. Tests use fakes or monkeypatch.
 5. `tests/unit/<x>/` must match a `kira/<x>/` folder.
-6. The agent core (`kira/agent/` outside `plugins/`) does not import document Q&A (`documents`, `search`,
-   `comparison`, `chat.answer`/`citations`/`prompts`). Shared contracts live in `agent/events.py`,
-   `citations.py` (`[n]` grammar), `errors.py` and `sources.py`; `agent/scope.py` has a named exception.
+6. `kira/assistant/` never imports `kira.capabilities`; `kira.deps` and `AGENT_PLUGINS` connect them. Named
+   exceptions: `assistant/scope.py` (ordered reading, until the general-assistant series moves it) and
+   `assistant/mcp/router.py` (an HTTP entry point that publishes built-in capabilities).
+7. `capabilities/<x>/` does not import another capability (only `capabilities/services.py`).
 
 Also:
 
@@ -111,16 +121,16 @@ Also:
 
 | Change | Files |
 |---|---|
-| Parsing / chunking | `backend/kira/documents/ingestion/` |
+| Parsing / chunking | `backend/kira/capabilities/knowledge/documents/ingestion/` |
 | OCR models, line splitting | `ocr/ocr_server/` (`engine.py`, `segments.py`), contract in `docs/deployment.md` |
-| Retrieval (hybrid, rerank, BM25 terms) | `backend/kira/search/`, `providers/vector_store.py`, `providers/rerank.py` |
-| Qdrant collection layout | `providers/vector_store.py`, then `python -m kira.documents.cli reindex --recreate` |
-| Supported upload types | `backend/kira/documents/ingestion/parse.py` (`SUPPORTED_TYPES`) |
+| Retrieval (hybrid, rerank, BM25 terms) | `backend/kira/capabilities/knowledge/search/`, `providers/vector_store.py`, `providers/rerank.py` |
+| Qdrant collection layout | `providers/vector_store.py`, then `python -m kira.capabilities.knowledge.documents.cli reindex --recreate` |
+| Supported upload types | `backend/kira/capabilities/knowledge/documents/ingestion/parse.py` (`SUPPORTED_TYPES`) |
 | New DB column | `backend/kira/db/models.py` + `make db-revision MSG="..."` |
 | Settings | `backend/kira/config.py` (every field must be read by code) + `.env.example` |
 | Wiring of anything | `backend/kira/deps.py` |
-| SSE event shape | `backend/kira/chat/sse.py` + `frontend/src/features/chat/streaming/` + `features/chat/api.ts` |
-| Answer prompt / thresholds | `backend/kira/chat/prompts.py`, `chat/answer.py`, `ANSWER_*` settings |
+| SSE event shape | `backend/kira/assistant/conversations/sse.py` + `frontend/src/features/chat/streaming/` + `features/chat/api.ts` |
+| Answer prompt / thresholds | `backend/kira/capabilities/knowledge/prompts.py`, `answer.py`, `ANSWER_*` settings |
 | Golden set / eval metrics | `eval/golden.json`, `backend/kira/evaluation/` |
 | Deployment, production checks | `docker-compose.yml`, `docs/deployment.md`, `kira/core/egress.py` |
 
@@ -135,7 +145,7 @@ Also:
 ### Document upload
 
 ```text
-POST /api/v1/documents/upload -> documents/router.py (rejects types outside SUPPORTED_TYPES) -> documents/upload.py
+POST /api/v1/documents/upload -> knowledge/documents/router.py (rejects types outside SUPPORTED_TYPES) -> documents/upload.py
   -> MinIO (providers/storage.py) + documents row (documents/repository.py)
   -> Celery documents.parse: file -> ingestion.parse_file -> DocumentModel JSON in MinIO (<file>.model.json)
        PDF pages: PyMuPDF text layer, or OCR when the page is a scan / its text layer is damaged
@@ -144,13 +154,13 @@ POST /api/v1/documents/upload -> documents/router.py (rejects types outside SUPP
 ```
 
 Requires Redis and a running worker: `make dev-worker`. `documents.index` can be re-run from the stored model
-without parsing or OCR again (`python -m kira.documents.cli reindex`). The parser temporarily stages the
+without parsing or OCR again (`python -m kira.capabilities.knowledge.documents.cli reindex`). The parser temporarily stages the
 original file on local disk and stores the resulting document model in MinIO.
 
 ### Search
 
 ```text
-POST /api/v1/search -> search/router.py -> search/service.py SearchDocuments
+POST /api/v1/search -> knowledge/search/router.py -> search/service.py SearchDocuments
   -> TEI embed(query) + sparse.encode_query -> Qdrant prefetch dense + sparse (user_id filter) -> RRF
   -> TEI /rerank of the top SEARCH_RERANK_TOP fused candidates -> top-k hits (filename, pages, heading path)
 ```
@@ -158,9 +168,9 @@ POST /api/v1/search -> search/router.py -> search/service.py SearchDocuments
 ### Chat answer
 
 ```text
-POST /api/v1/chat/stream -> chat/router.py (conversation ownership) -> chat/sse.py stream_chat_events
-  -> agent/service.py AgentChat -> Harness worker -> documents plugin (when selected)
-  -> chat/answer.py AnswerQuestion: [LLM rewrite if history] -> SearchDocuments
+POST /api/v1/chat/stream -> conversations/router.py (conversation ownership) -> conversations/sse.py stream_chat_events
+  -> assistant/service.py AgentChat -> Harness worker -> knowledge plugin (when selected)
+  -> knowledge/answer.py AnswerQuestion: [LLM rewrite if history] -> SearchDocuments
      -> keep hits with rerank score >= ANSWER_MIN_SCORE, or fused hits if reranking failed
      -> no eligible source: fixed "not found" text, no answer-generation call
      -> LLM stream with numbered sources -> citations.check_citations keeps only valid [n] markers
@@ -177,10 +187,10 @@ Documents: `GET /{id}/pages` (per-page OCR info), `POST /{id}/process` (parse + 
 
 ### Harness chat
 
-Every authenticated chat turn enters `agent/service.py`. Each
+Every authenticated chat turn enters `assistant/service.py`. Each
 turn starts an isolated worker and exposes only the configured and role-authorized plugins over
 MCP. The API assembles canonical parts, preserves their document markers and emits a versioned
-`parts` event. Message metadata stores the parts for reload. `agent/plugins/documents.py` delegates
+`parts` event. Message metadata stores the parts for reload. `capabilities/knowledge/plugin.py` delegates
 to `AnswerQuestion`. The optional weather plugin resolves places locally and checks the public
 destination against its deployment policy. Plugin factories, including test-only prepare capabilities,
 are configured with `AGENT_PLUGINS`. Built-in documents and weather run through native
@@ -228,7 +238,7 @@ The repo-root `src/`, `tests/`, `uv.lock` are untracked pre-rebuild leftovers - 
 Running one test:
 
 ```bash
-cd backend && ../.venv/bin/python -m pytest tests/unit/search/test_sparse.py::test_name   # or backend/.venv
+cd backend && ../.venv/bin/python -m pytest tests/unit/capabilities/knowledge/search/test_sparse.py::test_name   # or backend/.venv
 cd frontend && npx vitest run src/features/chat/api.test.ts -t "name"
 cd ocr && uv run --extra dev pytest tests/test_segments.py -k name
 ```

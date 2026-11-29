@@ -14,11 +14,11 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 
-from kira.agent import actions
-from kira.agent.registry import Plugin, Registry
-from kira.agent.schemas import Part
+from kira.assistant import actions
+from kira.assistant.conversations.router import limit_chat_request, router
+from kira.assistant.registry import Plugin, Registry
+from kira.assistant.schemas import Part
 from kira.auth.security import create_access_token
-from kira.chat.router import limit_chat_request, router
 from kira.config import settings
 from kira.db.models import User
 from kira.db.session import Base, get_session
@@ -117,7 +117,7 @@ class Chat:
         self.app.dependency_overrides[agent_registry] = lambda: self.registry
 
     async def prepare(self, cid=None, now=None):
-        with patch("kira.agent.service.datetime") as clock:
+        with patch("kira.assistant.service.datetime") as clock:
             clock.now.return_value = now or datetime.now(UTC)
             stream = await self.client.post(
                 "/chat/stream",
@@ -274,8 +274,8 @@ async def test_original_request_reconciles_after_a_racing_confirmation_loses_its
 
 
 async def test_diagram_replay_and_concurrent_children_keep_exact_saved_parent(chat, monkeypatch):
-    from kira.agent.plugins import diagrams
-    from kira.agent.plugins.services import Services
+    from kira.capabilities.diagrams import plugin as diagrams
+    from kira.capabilities.services import Services
 
     graph = {
         "title": "Làm bánh",

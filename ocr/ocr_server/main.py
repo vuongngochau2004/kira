@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 LANGUAGES = frozenset({"vi"})
 MAX_UPLOAD_BYTES = 30 * 1024 * 1024
-RENDER_ZOOM = 3.0  # as kira/documents/ingestion/pdf.py OCR_ZOOM: 216 dpi
+RENDER_ZOOM = 3.0  # as kira/capabilities/knowledge/documents/ingestion/pdf.py OCR_ZOOM: 216 dpi
 TEST_PAGE = Path(__file__).with_name("test_page.html")
 
 

@@ -17,23 +17,24 @@ DEPS_CONSUMERS = {"main.py", "router.py", "sse.py", "dependencies.py", "tasks.py
 # None exist today; add a path here together with the second implementation.
 INTERFACE_FILES: set[str] = set()
 
-# The assistant core reaches document Q&A only through plugins and kira.deps.
-RAG_MODULES = (
-    "kira.documents",
-    "kira.search",
-    "kira.comparison",
-    "kira.chat.answer",
-    "kira.chat.citations",
-    "kira.chat.prompts",
-)
-# Debt: TurnScope's ordered reading moves to the knowledge capability in the general-assistant series.
+READING = "kira.capabilities.knowledge.documents.reading"
+# The assistant core never imports a capability; kira.deps and AGENT_PLUGINS connect them.
 CORE_EXCEPTIONS = {
-    "agent/scope.py": {
-        "kira.documents.reading",
-        "kira.documents.reading.OrderedEntry",
-        "kira.documents.reading.ReadUnavailableError",
-        "kira.documents.reading.StoredReading",
-        "kira.documents.reading.ensure_readable",
+    # Debt: TurnScope's ordered reading moves to the knowledge capability in the
+    # general-assistant series.
+    "assistant/scope.py": {
+        READING,
+        f"{READING}.OrderedEntry",
+        f"{READING}.ReadUnavailableError",
+        f"{READING}.StoredReading",
+        f"{READING}.ensure_readable",
+    },
+    # HTTP entry point that publishes the built-in capabilities; it wires like kira.deps.
+    "assistant/mcp/router.py": {
+        "kira.capabilities.knowledge",
+        "kira.capabilities.knowledge.plugin",
+        "kira.capabilities.weather",
+        "kira.capabilities.weather.plugin",
     },
 }
 
@@ -114,16 +115,37 @@ def test_unit_tests_mirror_the_package_tree() -> None:
     assert offenders == [], "tests/unit/<x>/ must match kira/<x>/"
 
 
-def test_assistant_core_does_not_import_rag() -> None:
+def _imports_package(module: str, package: str) -> bool:
+    return module == package or module.startswith(f"{package}.")
+
+
+def test_assistant_core_does_not_import_capabilities() -> None:
     offenders = []
     for p in _sources():
         rel = _rel(p)
-        if not rel.startswith("agent/") or rel.startswith("agent/plugins/"):
+        if not rel.startswith("assistant/"):
             continue
         allowed = CORE_EXCEPTIONS.get(rel, set())
         offenders += [
             f"{rel}: {m}"
             for m in sorted(_imported_modules(p))
-            if m not in allowed and any(m == r or m.startswith(f"{r}.") for r in RAG_MODULES)
+            if m not in allowed and _imports_package(m, "kira.capabilities")
         ]
-    assert offenders == [], "the core reaches RAG through plugins; share contracts via kira.agent"
+    assert offenders == [], "share contracts through kira.assistant; wire capabilities in kira.deps"
+
+
+def test_capabilities_do_not_import_each_other() -> None:
+    offenders = []
+    for p in _sources():
+        parts = _rel(p).split("/")
+        if parts[0] != "capabilities" or len(parts) < 3:
+            continue
+        own = f"kira.capabilities.{parts[1]}"
+        offenders += [
+            f"{_rel(p)}: {m}"
+            for m in sorted(_imported_modules(p))
+            if _imports_package(m, "kira.capabilities")
+            and not _imports_package(m, own)
+            and not _imports_package(m, "kira.capabilities.services")
+        ]
+    assert offenders == [], "capabilities talk to each other only through the assistant"

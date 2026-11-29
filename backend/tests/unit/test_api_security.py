@@ -11,14 +11,14 @@ from fastapi.testclient import TestClient
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kira.assistant.conversations import messages as chat_messages
+from kira.assistant.conversations import repository as conversation_repository
 from kira.auth import dependencies as auth_dependencies
 from kira.auth import rate_limit
 from kira.auth.dependencies import get_current_user
-from kira.chat import messages as chat_messages
-from kira.chat import repository as conversation_repository
+from kira.capabilities.knowledge.documents import router as document_endpoints
 from kira.db.models import Conversation, Message
 from kira.db.session import get_session
-from kira.documents import router as document_endpoints
 
 
 async def test_upload_reader_rejects_oversized_file(monkeypatch: pytest.MonkeyPatch) -> None:

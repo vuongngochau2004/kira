@@ -5,12 +5,13 @@ from uuid import UUID
 
 import pytest
 
-from kira.agent.plugins import diagrams, documents
-from kira.agent.plugins.services import Services
-from kira.agent.registry import Registry
-from kira.agent.runtime import Runtime
-from kira.agent.service import AgentChat
-from kira.evaluation.diagram_fixtures import SOURCE_ID, fixture_scope
+from kira.assistant.registry import Registry
+from kira.assistant.runtime import Runtime
+from kira.assistant.service import AgentChat
+from kira.capabilities.diagrams import plugin as diagrams
+from kira.capabilities.knowledge import plugin as documents
+from kira.capabilities.services import Services
+from kira.evaluation.assistant.diagram_fixtures import SOURCE_ID, fixture_scope
 
 pytestmark = pytest.mark.integration
 USER = UUID("6b23d66f-aaf2-4743-93d0-efdb68c6d014")
