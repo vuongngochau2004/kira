@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import UUID
 
 from kira.capabilities.knowledge.documents.ingestion.chunk import Chunk, chunk_document
+from kira.capabilities.knowledge.documents.ingestion.legal import legal_chunks
 from kira.capabilities.knowledge.documents.ingestion.model import DocumentModel
 from kira.capabilities.knowledge.documents.ingestion.parse import parse_file
 from kira.capabilities.knowledge.documents.repository import DocumentRepository
@@ -41,6 +42,7 @@ class StageResult:
     error: str | None = None
     cancelled: bool = False
     chunk_count: int | None = None
+    needs_index: bool = False  # only legal-corpus documents are indexed
 
 
 _CANCELLED = StageResult(success=False, error="Document processing cancelled", cancelled=True)
@@ -125,10 +127,10 @@ class ParseDocument:
             await self.repository.record_parse_result(
                 document_id, model.page_count, model.ocr_page_count, model.version
             )
-            # An attachment is ready once it can be read: it is never indexed.
-            await self.repository.update_document_status(
-                document_id=document_id, status=DocumentStatus.COMPLETED.value
-            )
+            if document.legal is None:  # an attachment is ready once it can be read
+                await self.repository.update_document_status(
+                    document_id=document_id, status=DocumentStatus.COMPLETED.value
+                )
         except Exception as exc:
             logger.exception("Parsing failed for document %s", document_id)
             return await self._fail(document_id, f"Parsing failed: {exc}")
@@ -139,7 +141,7 @@ class ParseDocument:
             model.ocr_page_count,
             len(model.blocks),
         )
-        return StageResult(success=True)
+        return StageResult(success=True, needs_index=document.legal is not None)
 
     async def _fail(
         self, document_id: UUID, error: str, *, stage: str | None = None
@@ -159,25 +161,45 @@ class ParseDocument:
             return await parse_file(str(path), file_type.lower(), self.ocr, on_ocr=mark_ocr)
 
 
+def legal_title(legal: dict) -> str:
+    """``45/2019/QH14 Bộ luật Lao động``: what a reader and the embedding see as the document."""
+    return " ".join(part for part in (legal.get("number"), legal.get("title")) if part)
+
+
+def in_force(legal: dict) -> bool:
+    """Only a document that vbpl.vn (or the admin) marks HHL is out of force entirely."""
+    return legal.get("status") != "HHL"
+
+
 def _point(
     chunk: Chunk, point_id: str, dense: list[float], document, user_id: UUID
 ) -> VectorDocument:
+    payload = {
+        "document_id": str(document.id),
+        "user_id": str(user_id),
+        "filename": document.filename,
+        "chunk_index": chunk.index,
+        "section": chunk.section,
+        "page_start": chunk.page_start,
+        "page_end": chunk.page_end,
+        "heading_path": chunk.heading_path,
+        "boxes": chunk.boxes,
+    }
+    if document.legal is not None:
+        legal = document.legal
+        payload |= {
+            "legal": True,
+            "in_force": in_force(legal),
+            "number": legal.get("number"),
+            "provision": getattr(chunk, "provision", ""),
+            "consolidated": bool(legal.get("consolidated")),
+        }
     return VectorDocument(
         id=point_id,
         text=chunk.text,
         dense=dense,
         sparse=encode_document(chunk.embedding_text),
-        payload={
-            "document_id": str(document.id),
-            "user_id": str(user_id),
-            "filename": document.filename,
-            "chunk_index": chunk.index,
-            "section": chunk.section,
-            "page_start": chunk.page_start,
-            "page_end": chunk.page_end,
-            "heading_path": chunk.heading_path,
-            "boxes": chunk.boxes,
-        },
+        payload=payload,
     )
 
 
@@ -211,7 +233,7 @@ class IndexDocument:
             model = DocumentModel.from_json(
                 await self.storage.download(model_key(document.storage_path))
             )
-            chunks = chunk_document(model, title=document.filename, max_tokens=self.max_tokens)
+            chunks = await self._chunks(document, model)
             if not chunks:
                 return await self._fail(document_id, ERR_NO_CHUNKS)
             rows = await self._write_vectors(document, user_id, chunks)
@@ -229,6 +251,13 @@ class IndexDocument:
             return await self._fail(document_id, f"Indexing failed: {exc}")
         logger.info("Indexed document %s: chunks=%d", document_id, len(rows))
         return StageResult(success=True, chunk_count=len(rows))
+
+    async def _chunks(self, document, model: DocumentModel) -> list[Chunk]:
+        if document.legal is None:
+            return chunk_document(model, title=document.filename, max_tokens=self.max_tokens)
+        chunks, warnings = legal_chunks(model, legal_title(document.legal), self.max_tokens)
+        await self.repository.update_legal(document.id, {"parser_warnings": warnings})
+        return list(chunks)
 
     async def _write_vectors(self, document, user_id: UUID, chunks: list[Chunk]) -> list[dict]:
         vectors = await self.embedding.embed_batch([chunk.embedding_text for chunk in chunks])
@@ -249,7 +278,11 @@ class IndexDocument:
             "page_start": chunk.page_start,
             "page_end": chunk.page_end,
             "token_count": chunk.token_count,
-            "metadata": {"heading_path": chunk.heading_path, "boxes": chunk.boxes},
+            "metadata": {
+                "heading_path": chunk.heading_path,
+                "boxes": chunk.boxes,
+                **({"provision": chunk.provision} if getattr(chunk, "provision", "") else {}),
+            },
             "embedding_model": self.embedding_model,
             "qdrant_point_id": point_id,
         }

@@ -79,6 +79,8 @@ class Document(Base):
         ForeignKey("users.id"),
         nullable=False,
     )
+    # Set for a document of the shared legal corpus: metadata from vbpl.vn or the admin's upload.
+    legal: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # Set for a chat attachment: parsed for reading, never indexed, removed with the conversation.
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversations.id", name="fk_documents_conversation"), index=True
@@ -129,6 +131,13 @@ class Document(Base):
             postgresql_where=text("deleted_at IS NULL"),
         ),
         Index("idx_document_status", "status", postgresql_where=text("status = 'processing'")),
+        # Importing a vbpl.vn URL again refreshes the document instead of adding a copy.
+        Index(
+            "uq_document_vbpl_id",
+            text("(legal->>'vbpl_id')"),
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL AND legal ? 'vbpl_id'"),
+        ),
     )
 
     def __repr__(self) -> str:
