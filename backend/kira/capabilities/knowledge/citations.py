@@ -19,6 +19,11 @@ def _citation(number: int, hit: SearchHit) -> dict:
         "text": hit.text,
         "score": hit.score,
         "boxes": hit.boxes,
+        "document_number": hit.number,
+        "title": hit.title,
+        "provision": hit.provision,
+        "status_name": hit.status_name,
+        "source_url": hit.source_url,
     }
 
 

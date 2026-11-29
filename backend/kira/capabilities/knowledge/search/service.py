@@ -1,7 +1,6 @@
 """Hybrid retrieval: dense + BM25 candidates fused in Qdrant, then reranked by a cross-encoder."""
 
 import logging
-from uuid import UUID
 
 from kira.capabilities.knowledge.search.schemas import SearchHit
 from kira.capabilities.knowledge.search.sparse import encode_query
@@ -37,11 +36,16 @@ def _hit(chunk: ScoredChunk, score: float, reranked: bool) -> SearchHit:
         page_end=payload.get("page_end"),
         heading_path=list(payload.get("heading_path") or []),
         boxes=list(payload.get("boxes") or []),
+        number=str(payload.get("number") or ""),
+        title=str(payload.get("title") or ""),
+        provision=str(payload.get("provision") or ""),
+        status_name=str(payload.get("status_name") or ""),
+        source_url=str(payload.get("source_url") or ""),
     )
 
 
 class SearchDocuments:
-    """Find the chunks of one user's documents that best answer a query."""
+    """Find the chunks of the legal corpus (documents in force) that best answer a query."""
 
     def __init__(
         self,
@@ -57,28 +61,16 @@ class SearchDocuments:
         self.candidates = candidates
         self.rerank_top = rerank_top
 
-    async def execute(
-        self,
-        query: str,
-        user_id: UUID,
-        limit: int = 8,
-        *,
-        document_id: UUID | None = None,
-        document_ids: list[UUID] | None = None,
-    ) -> list[SearchHit]:
+    async def execute(self, query: str, limit: int = 8) -> list[SearchHit]:
         query = normalize_text(query)
         if not query:
             return []
         record_search_call()
-        scope = {"document_ids": document_ids} if document_ids else {}
         fused = await self.vector_store.hybrid_search(
             dense=await self.embedding.embed(query),
             sparse=encode_query(query),
-            user_id=user_id,
-            document_id=document_id,
             limit=self.rerank_top,
             prefetch_limit=self.candidates,
-            **scope,
         )
         fused = fused[: self.rerank_top]
         if not fused:

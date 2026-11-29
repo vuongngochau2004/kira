@@ -30,6 +30,7 @@ class UploadDocument:
         content: bytes,
         content_type: str,
         conversation_id: uuid.UUID | None = None,
+        legal: dict | None = None,
     ) -> Document:
         key = storage_path(user_id, filename)
         await self.storage.upload(key=key, data=content, content_type=content_type)
@@ -41,4 +42,5 @@ class UploadDocument:
             file_size=len(content),
             storage_path=key,
             conversation_id=conversation_id,
+            legal=legal,
         )

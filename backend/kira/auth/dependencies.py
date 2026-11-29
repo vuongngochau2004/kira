@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.auth.security import decode_token
+from kira.constants import UserRole
 from kira.db.models import User
 from kira.db.session import async_session_factory, get_session
 
@@ -33,6 +34,13 @@ async def get_current_user(
         token = credentials.credentials
 
     return await _active_user(token, db)
+
+
+async def require_admin(user: User = Depends(get_current_user)) -> User:
+    """The signed-in user, when they are an admin; 403 otherwise."""
+    if user.role != UserRole.ADMIN.value:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
+    return user
 
 
 async def get_bearer_user(

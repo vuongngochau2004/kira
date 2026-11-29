@@ -11,16 +11,27 @@ from kira.providers.vector_store import (
     VectorDocument,
 )
 
-ALICE, BOB = uuid.uuid4(), uuid.uuid4()
+ADMIN = uuid.uuid4()
 
 
-def _doc(user: uuid.UUID, document: str, index: int, dense: list[float], terms: dict[int, float]):
+def _doc(
+    document: str,
+    index: int,
+    dense: list[float],
+    terms: dict[int, float],
+    *,
+    legal: bool = True,
+    in_force: bool = True,
+):
+    payload = {"user_id": str(ADMIN), "document_id": document, "chunk_index": index}
+    if legal:
+        payload |= {"legal": True, "in_force": in_force}
     return VectorDocument(
         id=str(uuid.uuid4()),
         text=f"{document}-{index}",
         dense=dense,
         sparse=SparseVector(indices=list(terms), values=list(terms.values())),
-        payload={"user_id": str(user), "document_id": document, "chunk_index": index},
+        payload=payload,
     )
 
 
@@ -31,75 +42,70 @@ async def store() -> QdrantVectorStore:
     )
     await store.upsert(
         [
-            _doc(ALICE, "quy-che", 0, [1.0, 0.0, 0.0], {11: 1.0}),
-            _doc(ALICE, "quy-che", 1, [0.0, 1.0, 0.0], {22: 1.0}),
-            _doc(BOB, "bao-cao", 0, [1.0, 0.0, 0.0], {11: 1.0}),
+            _doc("bo-luat", 0, [1.0, 0.0, 0.0], {11: 1.0}),
+            _doc("bo-luat", 1, [0.0, 1.0, 0.0], {22: 1.0}),
+            _doc("het-hieu-luc", 0, [1.0, 0.0, 0.0], {11: 1.0}, in_force=False),
+            _doc("thu-vien-cu", 0, [1.0, 0.0, 0.0], {11: 1.0}, legal=False),
         ]
     )
     return store
 
 
-async def test_hybrid_search_fuses_dense_and_sparse_within_one_user(
-    store: QdrantVectorStore,
-) -> None:
+async def test_hybrid_search_reads_only_legal_documents_in_force(store: QdrantVectorStore) -> None:
     hits = await store.hybrid_search(
         dense=[0.0, 1.0, 0.0],
         sparse=SparseVector(indices=[11], values=[1.0]),
-        user_id=ALICE,
         limit=5,
         prefetch_limit=10,
     )
 
-    assert {hit.payload["user_id"] for hit in hits} == {str(ALICE)}
-    assert sorted(hit.text for hit in hits) == ["quy-che-0", "quy-che-1"]
+    assert sorted(hit.text for hit in hits) == ["bo-luat-0", "bo-luat-1"]
 
 
 async def test_hybrid_search_without_query_terms_uses_dense_only(store: QdrantVectorStore) -> None:
     hits = await store.hybrid_search(
-        dense=[0.0, 1.0, 0.0],
-        sparse=SparseVector([], []),
-        user_id=ALICE,
-        limit=1,
-        prefetch_limit=10,
+        dense=[0.0, 1.0, 0.0], sparse=SparseVector([], []), limit=1, prefetch_limit=10
     )
 
-    assert [hit.text for hit in hits] == ["quy-che-1"]
+    assert [hit.text for hit in hits] == ["bo-luat-1"]
 
 
-async def test_scoped_search_filters_both_prefetches_and_fusion(monkeypatch) -> None:
+async def test_the_legal_filter_applies_to_both_prefetches_and_fusion(monkeypatch) -> None:
     client = AsyncQdrantClient(location=":memory:")
     store = QdrantVectorStore(client=client, collection="pair", dense_size=3)
-    selected = uuid.uuid4()
-    await store.upsert(
-        [
-            _doc(ALICE, str(selected), 0, [0.0, 1.0, 0.0], {11: 0.1}),
-            _doc(ALICE, "other-version", 0, [1.0, 0.0, 0.0], {11: 1.0}),
-            _doc(BOB, str(selected), 1, [1.0, 0.0, 0.0], {11: 1.0}),
-        ]
-    )
+    await store.upsert([_doc("bo-luat", 0, [1.0, 0.0, 0.0], {11: 1.0})])
     query_points = AsyncMock(wraps=client.query_points)
     monkeypatch.setattr(client, "query_points", query_points)
 
-    hits = await store.hybrid_search(
-        [1.0, 0.0, 0.0], SparseVector([11], [1.0]), ALICE, 5, 1, document_id=selected
-    )
+    await store.hybrid_search([1.0, 0.0, 0.0], SparseVector([11], [1.0]), 5, 1)
 
-    assert [hit.text for hit in hits] == [f"{selected}-0"]
     request = query_points.await_args.kwargs
     assert [prefetch.using for prefetch in request["prefetch"]] == ["dense", "sparse"]
     for scope in [request["query_filter"], *(item.filter for item in request["prefetch"])]:
         assert {condition.key: condition.match.value for condition in scope.must} == {
-            "user_id": str(ALICE),
-            "document_id": str(selected),
+            "legal": True,
+            "in_force": True,
         }
 
 
-async def test_delete_document_removes_only_its_points(store: QdrantVectorStore) -> None:
-    await store.delete_document("quy-che")
+async def test_a_document_marked_out_of_force_leaves_search_without_reindexing(
+    store: QdrantVectorStore,
+) -> None:
+    await store.set_payload("bo-luat", {"in_force": False})
 
-    alice = await store.hybrid_search([1.0, 0.0, 0.0], SparseVector([11], [1.0]), ALICE, 5, 10)
-    bob = await store.hybrid_search([1.0, 0.0, 0.0], SparseVector([11], [1.0]), BOB, 5, 10)
-    assert alice == [] and [hit.text for hit in bob] == ["bao-cao-0"]
+    assert await store.hybrid_search([1.0, 0.0, 0.0], SparseVector([11], [1.0]), 5, 10) == []
+
+    await store.set_payload("het-hieu-luc", {"in_force": True})
+    hits = await store.hybrid_search([1.0, 0.0, 0.0], SparseVector([11], [1.0]), 5, 10)
+    assert [hit.text for hit in hits] == ["het-hieu-luc-0"]
+
+
+async def test_delete_document_removes_only_its_points(store: QdrantVectorStore) -> None:
+    await store.delete_document("bo-luat")
+    await store.set_payload("het-hieu-luc", {"in_force": True})
+
+    hits = await store.hybrid_search([1.0, 0.0, 0.0], SparseVector([11], [1.0]), 5, 10)
+    assert [hit.text for hit in hits] == ["het-hieu-luc-0"]
 
 
 async def test_a_collection_without_named_vectors_is_rejected() -> None:
@@ -113,23 +119,6 @@ async def test_a_collection_without_named_vectors_is_rejected() -> None:
         await store.ensure_collection()
 
     await store.recreate_collection()
-    await store.upsert([_doc(ALICE, "moi", 0, [1.0, 0.0, 0.0], {5: 1.0})])
-    hits = await store.hybrid_search([1.0, 0.0, 0.0], SparseVector([5], [1.0]), ALICE, 5, 10)
+    await store.upsert([_doc("moi", 0, [1.0, 0.0, 0.0], {5: 1.0})])
+    hits = await store.hybrid_search([1.0, 0.0, 0.0], SparseVector([5], [1.0]), 5, 10)
     assert [hit.text for hit in hits] == ["moi-0"]
-
-
-async def test_attachment_search_combines_owner_and_selected_files(
-    store: QdrantVectorStore,
-) -> None:
-    first, second = uuid.uuid4(), uuid.uuid4()
-    await store.upsert(
-        [
-            _doc(owner, str(doc), 0, [1.0, 0.0, 0.0], {11: 1.0})
-            for owner, doc in [(ALICE, first), (ALICE, second), (BOB, first)]
-        ]
-    )
-    hits = await store.hybrid_search(
-        [1.0, 0.0, 0.0], SparseVector([11], [1.0]), ALICE, 10, 10, document_ids=[first, second]
-    )
-    assert sorted(hit.payload["document_id"] for hit in hits) == sorted([str(first), str(second)])
-    assert all(hit.payload["user_id"] == str(ALICE) for hit in hits)

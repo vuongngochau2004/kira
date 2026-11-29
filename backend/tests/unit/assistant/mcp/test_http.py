@@ -187,4 +187,4 @@ async def test_documents_http_returns_only_cited_passages(
     else:
         assert wire["citations"] == []
         assert cited.text not in result.model_dump_json()
-    search.execute.assert_awaited_once_with("Quy chế?", uid, limit=6)
+    search.execute.assert_awaited_once_with("Quy chế?", limit=6)

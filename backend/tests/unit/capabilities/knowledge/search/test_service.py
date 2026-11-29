@@ -63,7 +63,7 @@ async def test_results_are_ordered_by_rerank_score_and_carry_citation_fields() -
     store, reranker = FakeStore(CHUNKS), FakeReranker([0.1, 0.92, 0.3])
     search = SearchDocuments(FakeEmbedding(), store, reranker, candidates=40)
 
-    hits = await search.execute("  thời hạn giải quyết ", USER, limit=2)
+    hits = await search.execute("  thời hạn giải quyết ", limit=2)
 
     assert [hit.chunk_index for hit in hits] == [1, 2]
     top = hits[0]
@@ -72,7 +72,7 @@ async def test_results_are_ordered_by_rerank_score_and_carry_citation_fields() -
     assert top.boxes == [{"page": 2, "bbox": [10.0, 20.0, 300.0, 40.0]}]
     assert reranker.texts[1] == "Chương II > Điều 5. Thời hạn\nThời hạn giải quyết là 3 ngày."
     call = store.calls[0]
-    assert call["user_id"] == USER and call["dense"] == [0.5, 0.5]
+    assert "user_id" not in call and call["dense"] == [0.5, 0.5]  # the corpus is shared
     assert (call["limit"], call["prefetch_limit"]) == (12, 40)
     assert isinstance(call["sparse"], SparseVector) and call["sparse"].indices
 
@@ -80,7 +80,7 @@ async def test_results_are_ordered_by_rerank_score_and_carry_citation_fields() -
 async def test_reranker_failure_keeps_the_fused_order() -> None:
     search = SearchDocuments(FakeEmbedding(), FakeStore(CHUNKS), FakeReranker(error=RuntimeError()))
 
-    hits = await search.execute("thời hạn", USER, limit=3)
+    hits = await search.execute("thời hạn", limit=3)
 
     assert [hit.chunk_index for hit in hits] == [0, 1, 2]
     assert not any(hit.reranked for hit in hits)
@@ -90,19 +90,9 @@ async def test_blank_query_or_no_candidates_returns_nothing() -> None:
     store = FakeStore([])
     search = SearchDocuments(FakeEmbedding(), store, FakeReranker())
 
-    assert await search.execute("   ", USER) == []
+    assert await search.execute("   ") == []
     assert store.calls == []
-    assert await search.execute("thời hạn", USER) == []
-
-
-async def test_search_scopes_candidates_to_the_requested_document_and_owner() -> None:
-    document_id = uuid.uuid4()
-    store = FakeStore([])
-    search = SearchDocuments(FakeEmbedding(), store, FakeReranker())
-
-    await search.execute("thời hạn", USER, document_id=document_id)
-
-    assert (store.calls[0]["user_id"], store.calls[0]["document_id"]) == (USER, document_id)
+    assert await search.execute("thời hạn") == []
 
 
 async def test_only_the_top_fused_candidates_are_reranked() -> None:
@@ -111,7 +101,7 @@ async def test_only_the_top_fused_candidates_are_reranked() -> None:
         FakeEmbedding(), FakeStore(CHUNKS), reranker, candidates=40, rerank_top=2
     )
 
-    hits = await search.execute("thời hạn", USER, limit=5)
+    hits = await search.execute("thời hạn", limit=5)
 
     assert len(reranker.texts) == 2
     assert [hit.chunk_index for hit in hits] == [1, 0]

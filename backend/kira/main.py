@@ -9,6 +9,7 @@ from kira.assistant.conversations.router import router as chat_router
 from kira.assistant.mcp.router import create_builtin_router
 from kira.auth.router import router as auth_router
 from kira.capabilities.knowledge.documents.router import router as documents_router
+from kira.capabilities.knowledge.legal.router import router as legal_router
 from kira.capabilities.knowledge.search.router import router as search_router
 from kira.config import settings
 from kira.core.cors import setup_cors
@@ -62,6 +63,7 @@ def _setup_routes(app: FastAPI) -> None:
     app.include_router(auth_router, prefix="/api/v1/auth", tags=["auth"])
     app.include_router(documents_router, prefix="/api/v1/documents", tags=["documents"])
     app.include_router(search_router, prefix="/api/v1/search", tags=["search"])
+    app.include_router(legal_router, prefix="/api/v1/admin/legal", tags=["admin"])
     app.include_router(chat_router, prefix="/api/v1/chat", tags=["chat"])
 
 

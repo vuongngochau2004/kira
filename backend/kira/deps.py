@@ -5,7 +5,7 @@
 Feature code never constructs providers itself; it receives them from here.
 """
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from functools import cache
 from uuid import UUID
@@ -33,6 +33,7 @@ from kira.capabilities.knowledge import plugin as knowledge_plugin
 from kira.capabilities.knowledge.answer import AnswerQuestion
 from kira.capabilities.knowledge.documents.cancel import CancelDocument
 from kira.capabilities.knowledge.documents.delete import DeleteDocument
+from kira.capabilities.knowledge.documents.fetch import FetchLegalDocument
 from kira.capabilities.knowledge.documents.ingest import IndexDocument, ParseDocument
 from kira.capabilities.knowledge.documents.pages import DocumentPages
 from kira.capabilities.knowledge.documents.reading import (
@@ -45,11 +46,14 @@ from kira.capabilities.knowledge.documents.reading import (
 )
 from kira.capabilities.knowledge.documents.repository import DocumentRepository
 from kira.capabilities.knowledge.documents.upload import UploadDocument
+from kira.capabilities.knowledge.documents.vbpl import VbplDocument, fetch_document
+from kira.capabilities.knowledge.legal.service import LegalCorpus
 from kira.capabilities.knowledge.search.service import SearchDocuments
 from kira.capabilities.services import Services
 from kira.capabilities.weather import plugin as weather_plugin
 from kira.config import settings
 from kira.constants import DocumentStatus
+from kira.core.egress import require_plugin_host
 from kira.db.models import Document
 from kira.db.session import async_session_factory
 from kira.providers.embedding import TEIEmbedding
@@ -100,9 +104,13 @@ def get_llm() -> LLMClient:
 # ---------------------------------------------------------------------------
 
 
+def identity_repository(db: AsyncSession) -> SqlAlchemyUserAccountRepository:
+    return SqlAlchemyUserAccountRepository(db)
+
+
 def identity_service(db: AsyncSession) -> IdentityService:
     return IdentityService(
-        users=SqlAlchemyUserAccountRepository(db),
+        users=identity_repository(db),
         hash_password=hash_password,
         verify_password=verify_password,
     )
@@ -128,6 +136,15 @@ def parse_document_service(db: AsyncSession) -> ParseDocument:
         ocr=get_ocr(),
         vector_store=get_vector_store(),
     )
+
+
+def _fetch_vbpl(url: str) -> Awaitable[VbplDocument]:
+    require_plugin_host("vbpl.vn import", url, settings.app_env, settings.egress_allowed_hosts)
+    return fetch_document(url)
+
+
+def fetch_document_service(db: AsyncSession) -> FetchLegalDocument:
+    return FetchLegalDocument(document_repository(db), get_storage(), _fetch_vbpl)
 
 
 def index_document_service(db: AsyncSession) -> IndexDocument:
@@ -168,6 +185,15 @@ def cancel_document_service(db: AsyncSession) -> CancelDocument:
 
 
 @cache
+def legal_corpus_service(db: AsyncSession) -> LegalCorpus:
+    return LegalCorpus(
+        document_repository(db),
+        upload_document_service(db),
+        delete_document_service(db),
+        get_vector_store(),
+    )
+
+
 def search_service() -> SearchDocuments:
     return SearchDocuments(
         embedding=get_embedding(),

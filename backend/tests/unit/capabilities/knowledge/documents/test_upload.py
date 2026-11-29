@@ -40,5 +40,5 @@ async def test_upload_stores_the_bytes_then_creates_the_row() -> None:
     assert (data, content_type) == (b"abc", "x/y")
     assert repository.created == {
         "user_id": USER, "filename": "a.docx", "file_type": "docx", "file_size": 3, "storage_path": key,
-        "conversation_id": None,
+        "conversation_id": None, "legal": None,
     }  # fmt: skip

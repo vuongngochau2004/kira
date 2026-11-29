@@ -14,7 +14,7 @@ from kira.capabilities.services import Services
 class DocumentQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: str = Field(
-        min_length=1, max_length=5000, description="The internal document question in Vietnamese"
+        min_length=1, max_length=5000, description="The legal question in Vietnamese"
     )
 
 
@@ -60,16 +60,16 @@ def create_workflow(answers: AnswerQuestion) -> Plugin:
     return Plugin(
         "documents",
         (
-            "Dùng ngay để tìm bằng chứng trong toàn bộ thư viện của người dùng. Thư viện gồm "
-            "cả văn bản công khai đã tải lên và tài liệu nội bộ. Với câu hỏi về tổ chức cụ thể, "
-            "quyết định, quy chế, thủ tục, thời hạn, người phụ trách, lịch công tác hoặc thông tin "
-            "liên hệ, hãy tìm trước khi trả lời hoặc hỏi lại. Tên tệp là tùy chọn: chỉ cần nội dung "
-            "câu hỏi. Với câu tiếp nối, dùng lịch sử để xác định nội dung cần tìm trong lượt này. "
-            "Giữ nguyên tên, mã văn bản và năm. Chỉ gửi phần yêu cầu liên quan đến tài liệu."
+            "Tra cứu kho văn bản pháp luật Việt Nam dùng chung (luật, nghị định, thông tư còn "
+            "hiệu lực). Dùng cho mọi câu hỏi về quy định pháp luật, quyền, nghĩa vụ, thủ tục, "
+            "thời hạn hoặc mức phạt, kể cả khi cần đối chiếu tệp người dùng đính kèm với luật. "
+            "Không dùng để đọc tệp đính kèm. Với câu tiếp nối, dùng lịch sử để xác định nội dung "
+            "cần tìm trong lượt này. Giữ nguyên tên luật, số hiệu và năm. "
+            "Chỉ gửi phần yêu cầu liên quan đến pháp luật."
         ),
         DocumentQuestion,
         answer,
-        label="Tra cứu tài liệu",
+        label="Tra cứu pháp luật",
         native_name="ask_documents",
         private_results=True,
     )

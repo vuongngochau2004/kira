@@ -27,8 +27,8 @@ from kira.providers.llm import LLMClient
 logger = logging.getLogger(__name__)
 
 NOT_FOUND = (
-    "Mình không tìm thấy nội dung liên quan trong các tài liệu bạn đã tải lên. "
-    "Bạn thử hỏi cụ thể hơn hoặc tải thêm tài liệu nhé."
+    "Mình không tìm thấy quy định liên quan trong kho văn bản pháp luật hiện có. "
+    "Bạn thử hỏi cụ thể hơn, ví dụ nêu tên luật hoặc lĩnh vực."
 )
 _REWRITE_MAX_TOKENS = 128
 
@@ -53,14 +53,12 @@ class AnswerQuestion:
         question: str,
         user_id: UUID,
         history: list[dict[str, str]],
-        *,
-        document_ids: list[UUID] | None = None,
     ) -> AsyncGenerator[AnswerEvent, None]:
+        """Answer from the shared legal corpus; ``user_id`` is who asks (the corpus has no owner)."""
         history = [{"role": t["role"], "content": strip_markers(t["content"])} for t in history]
         yield AnswerEvent("status", {"stage": "searching"})
         query = await self._standalone(question, history)
-        scope = {"document_ids": document_ids} if document_ids else {}
-        hits = await self.search.execute(query, user_id, limit=self.max_sources, **scope)
+        hits = await self.search.execute(query, limit=self.max_sources)
         sources = self._relevant(hits)
         if not sources:
             yield AnswerEvent("token", {"text": NOT_FOUND})

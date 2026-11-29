@@ -171,6 +171,11 @@ def in_force(legal: dict) -> bool:
     return legal.get("status") != "HHL"
 
 
+def validity_payload(legal: dict) -> dict:
+    """Payload fields that change with the document's validity, without re-indexing."""
+    return {"in_force": in_force(legal), "status_name": legal.get("status_name") or ""}
+
+
 def _point(
     chunk: Chunk, point_id: str, dense: list[float], document, user_id: UUID
 ) -> VectorDocument:
@@ -187,12 +192,12 @@ def _point(
     }
     if document.legal is not None:
         legal = document.legal
-        payload |= {
+        payload |= validity_payload(legal) | {
             "legal": True,
-            "in_force": in_force(legal),
-            "number": legal.get("number"),
+            "number": legal.get("number") or "",
+            "title": legal.get("title") or "",
+            "source_url": legal.get("source_url") or "",
             "provision": getattr(chunk, "provision", ""),
-            "consolidated": bool(legal.get("consolidated")),
         }
     return VectorDocument(
         id=point_id,

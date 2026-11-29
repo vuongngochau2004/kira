@@ -30,10 +30,12 @@ class DocumentRepository:
         file_size: int,
         storage_path: str,
         conversation_id: UUID | None = None,
+        legal: dict | None = None,
     ) -> Document:
         document = Document(
             user_id=user_id,
             conversation_id=conversation_id,
+            legal=legal,
             filename=filename,
             file_type=file_type,
             file_size=file_size,
@@ -258,14 +260,57 @@ class DocumentRepository:
         result = await self.db.execute(query.order_by(Document.created_at))
         return [(row[0], row[1]) for row in result.all()]
 
-    async def update_legal(self, document_id: UUID, values: dict) -> None:
-        """Merge ``values`` into the document's legal metadata."""
+    async def find_legal(self, vbpl_id: str) -> Document | None:
+        """The live corpus document imported from this vbpl.vn id."""
+        result = await self.db.execute(
+            select(Document).where(
+                Document.deleted_at.is_(None), Document.legal["vbpl_id"].astext == vbpl_id
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def list_legal(self) -> list[Document]:
+        """Live documents of the legal corpus, newest first."""
+        result = await self.db.execute(
+            select(Document)
+            .options(noload(Document.chunks))
+            .where(Document.deleted_at.is_(None), Document.legal.is_not(None))
+            .order_by(Document.created_at.desc(), Document.id)
+        )
+        return list(result.scalars())
+
+    async def get_legal(self, document_id: UUID) -> Document | None:
+        result = await self.db.execute(
+            select(Document).where(*_live(document_id), Document.legal.is_not(None))
+        )
+        return result.scalar_one_or_none()
+
+    async def record_fetch(
+        self, document_id: UUID, filename: str, file_size: int, legal: dict
+    ) -> None:
+        """Store what the vbpl.vn page said; the admin's ``replaced_by`` note is kept."""
         await self.db.execute(
             update(Document)
             .where(*_live(document_id), Document.legal.is_not(None))
-            .values(legal=Document.legal.op("||")(type_coerce(values, JSONB)), updated_at=utc_now())
+            .values(
+                filename=filename[:255],
+                file_size=file_size,
+                legal=Document.legal.op("||")(type_coerce(legal, JSONB)),
+                updated_at=utc_now(),
+            )
         )
         await self.db.commit()
+
+    async def update_legal(self, document_id: UUID, values: dict) -> dict | None:
+        """Merge ``values`` into the document's legal metadata; returns the merged metadata."""
+        result = await self.db.execute(
+            update(Document)
+            .where(*_live(document_id), Document.legal.is_not(None))
+            .values(legal=Document.legal.op("||")(type_coerce(values, JSONB)), updated_at=utc_now())
+            .returning(Document.legal)
+        )
+        await self.db.commit()
+        return result.scalar_one_or_none()
 
     async def record_parse_result(
         self, document_id: UUID, page_count: int, ocr_page_count: int, parser_version: int
