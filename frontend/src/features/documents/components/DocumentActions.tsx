@@ -27,12 +27,12 @@ export function DocumentActions({ doc, pagesOpen, ...handlers }: { doc: Document
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Thao tác với ${doc.filename}`}
-        className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent data-[state=open]:bg-accent"
+        className="flex size-11 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent data-[state=open]:bg-accent"
       >
         <MoreHorizontal className="size-4" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {doc.status === 'completed' && (
+        {doc.status !== 'cancelled' && (
           <DropdownMenuItem onAction={() => handlers.onOpen(doc)}>
             {opensAsDownload(doc.file_type) ? <Download aria-hidden="true" /> : <Eye aria-hidden="true" />}
             {opensAsDownload(doc.file_type) ? 'Tải xuống' : 'Xem'}

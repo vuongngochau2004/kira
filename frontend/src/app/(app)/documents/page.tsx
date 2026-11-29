@@ -1,166 +1,135 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Loader2, Upload } from 'lucide-react'
+import { Suspense, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, ChevronRight, Folder, FolderInput, FolderOpen, FolderPlus, LibraryBig, Loader2 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { PageHeader } from '@/components/layout/PageHeader'
-import { documentsAPI, type Document } from '@/features/documents/api'
+import { buttonVariants } from '@/components/ui/button'
+import { useAuthStore } from '@/features/auth/store'
+import { documentsAPI, type Document, type DocumentFolder } from '@/features/documents/api'
 import { DeleteDocumentDialog } from '@/features/documents/components/DeleteDocumentDialog'
 import { DocumentPreviewDialog } from '@/features/documents/components/DocumentPreviewDialog'
 import { DocumentTable } from '@/features/documents/components/DocumentTable'
-import { UPLOAD_ACCEPT, UPLOAD_TYPES, uploadProblem } from '@/features/documents/file-types'
+import { LibraryFolderDialog } from '@/features/documents/components/LibraryFolderDialog'
 import { useConfirm } from '@/features/documents/hooks/use-confirm'
+import { useDocumentList } from '@/features/documents/hooks/use-document-list'
 import { useDocumentOpener } from '@/features/documents/hooks/use-document-opener'
-import { useDocumentsUpload } from '@/features/documents/hooks/use-documents-upload'
-import { cn } from '@/lib/utils'
 
-const HINT = `${UPLOAD_TYPES.join(', ').toUpperCase()} · tối đa 20 MB · thả file vào bất kỳ đâu trên trang này`
+const PAGE_SIZE = 50
 
-export default function DocumentsPage() {
-  const library = useDocumentsUpload()
+function DocumentLibrary({ folderId }: { folderId: string | null }) {
+  const owner = useAuthStore((state) => state.user?.id)
+  const cache = useQueryClient()
+  const folderKey = ['document-folders', owner]
+  const folders = useQuery({ queryKey: folderKey, queryFn: documentsAPI.folders, enabled: Boolean(owner) })
+  const library = useDocumentList(true)
+  const docs = library.data ?? []
   const opener = useDocumentOpener()
-  const deletion = useConfirm((doc: Document) => library.deleteDocument(doc.id))
-  const cancellation = useConfirm((doc: Document) => library.cancelDocument(doc.id))
-  const fileInput = useRef<HTMLInputElement>(null)
-  const [dragging, setDragging] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
-  const [now, setNow] = useState(Date.now())
-
+  const active = folders.data?.find((folder) => folder.id === folderId)
+  const [selected, setSelected] = useState<string[]>([])
+  const [dialog, setDialog] = useState<{ documents: Document[] } | null>(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [page, setPage] = useState(0)
+  const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(interval)
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
   }, [])
 
-  const { uploadDocument, refetch } = library
-  const upload = useCallback((files: File[]) => {
-    const problems: string[] = []
-    for (const file of files) {
-      const reason = uploadProblem(file)
-      if (reason) problems.push(`${file.name}: ${reason}`)
-      else uploadDocument(file).catch(() => undefined) // the hook shows the error
-    }
-    setProblem(problems.length ? problems.join(' · ') : null)
-  }, [uploadDocument])
-
-  const reprocess = useCallback(async (doc: Document) => {
+  async function change(action: (id: string) => Promise<unknown>, doc: Document) {
+    setError('')
     try {
-      await documentsAPI.reprocess(doc.id)
-      setProblem(null)
+      await action(doc.id)
+      setSelected((ids) => ids.filter((id) => id !== doc.id))
+      await library.refetch()
     } catch (err) {
-      setProblem(err instanceof Error ? err.message : 'Không xử lý lại được tài liệu.')
+      setError(err instanceof Error ? err.message : 'Không thể cập nhật tài liệu.')
     }
-    await refetch()
-  }, [refetch])
-
-  const uploads = Object.values(library.activeUploads)
-  const empty = library.documents.length === 0 && uploads.length === 0
-  const error = problem ?? library.error
+  }
+  const deletion = useConfirm((doc: Document) => change(documentsAPI.delete, doc))
+  const cancellation = useConfirm((doc: Document) => change(documentsAPI.cancel, doc))
+  const visible = folderId ? docs.filter((doc) => doc.folder_id === folderId) : docs
+  const pages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE))
+  const current = Math.min(page, pages - 1)
+  const rows = visible.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE)
+  const chosen = rows.filter((doc) => selected.includes(doc.id))
+  const folderNames = new Map(folders.data?.map((folder) => [folder.id, folder.name]))
+  const problem = error || library.error?.message || folders.error?.message || (folderId && folders.isSuccess && !active ? 'Không tìm thấy thư mục.' : '')
+  const counts = new Map<string, number>()
+  for (const doc of docs) if (doc.folder_id) counts.set(doc.folder_id, (counts.get(doc.folder_id) || 0) + 1)
 
   return (
-    <div
-      className="relative flex h-full min-h-0 flex-col"
-      onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes('Files')) return
-        event.preventDefault()
-        setDragging(true)
-      }}
-      onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
-      }}
-      onDrop={(event) => {
-        event.preventDefault()
-        setDragging(false)
-        upload(Array.from(event.dataTransfer.files))
-      }}
-    >
-      <PageHeader
-        title={
-          <span className="text-foreground">
-            Tài liệu {library.documents.length > 0 && <span className="ml-1 font-mono text-[11px] text-muted-foreground">{library.documents.length}</span>}
-          </span>
-        }
-        actions={
-          <button
-            type="button"
-            onClick={() => fileInput.current?.click()}
-            className="flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 text-[13px] font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <Upload className="size-3.5" aria-hidden="true" />
-            Tải lên
-          </button>
-        }
-      />
-      <input
-        ref={fileInput}
-        type="file"
-        multiple
-        accept={UPLOAD_ACCEPT}
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden="true"
-        onChange={(event) => {
-          upload(Array.from(event.target.files ?? []))
-          event.target.value = ''
-        }}
-      />
-
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHeader title="Tài liệu" />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[1100px] px-4 py-5 md:px-6">
-          {error && (
-            <p role="alert" className="mb-4 rounded-lg border border-destructive/30 px-3 py-2 text-[13px] text-destructive">{error}</p>
-          )}
-          {library.isLoading && empty ? (
-            <div className="flex justify-center py-20"><Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Đang tải" /></div>
-          ) : empty ? (
-            <div className="flex flex-col items-center gap-3 py-24 text-center">
-              <p className="text-[15px] font-medium">Chưa có tài liệu</p>
-              <p className="max-w-sm text-[13px] text-muted-foreground">Tải lên văn bản nội bộ để hỏi đáp có trích dẫn tới đúng trang.</p>
-              <button
-                type="button"
-                onClick={() => fileInput.current?.click()}
-                className="mt-2 h-8 rounded-md border px-3 text-[13px] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                Chọn tệp
-              </button>
+        <div className="mx-auto max-w-[1080px] space-y-8 px-4 py-7 md:px-8 md:py-10">
+          {folderId && <Link href="/documents" className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" />Tất cả tài liệu</Link>}
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="break-words text-2xl font-semibold tracking-tight md:text-3xl">{active?.name ?? 'Thư viện tài liệu'}</h2>
+              <p className="mt-1.5 text-sm text-muted-foreground">{active ? `${visible.length} tệp` : 'Xem lại và sắp xếp các tệp bạn đã tải lên trong trò chuyện.'}</p>
             </div>
-          ) : (
-            <DocumentTable
-              documents={library.documents}
-              uploads={uploads}
-              now={now}
-              onCancelUpload={library.cancelUpload}
-              onOpen={opener.open}
-              onReprocess={(doc) => void reprocess(doc)}
-              onCancel={cancellation.ask}
-              onDelete={deletion.ask}
-            />
-          )}
-          <p className="mt-6 text-center text-[12px] text-muted-foreground">{HINT}</p>
+            {!active && <button className={buttonVariants({ variant: 'outline' }) + ' min-h-11'} type="button" onClick={() => setDialog({ documents: [] })}><FolderPlus />Tạo thư mục</button>}
+          </div>
+          {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+          {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+          {!active && Boolean(folders.data?.length) && <section aria-label="Thư mục">
+            <h3 className="mb-3 font-medium">Thư mục</h3>
+            <div className="grid max-h-52 gap-3 overflow-y-auto p-1 sm:grid-cols-2 lg:grid-cols-3">
+              {folders.data?.map((folder) => <Link key={folder.id} href={`/documents?folder=${folder.id}`} className="flex min-w-0 items-center gap-3 rounded-xl border bg-card p-4 text-left transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
+                <Folder className="size-6 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{folder.name}</span><span className="text-xs text-muted-foreground">{counts.get(folder.id) || 0} tệp</span></span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </Link>)}
+            </div>
+          </section>}
+          <section aria-label="Danh sách tệp">
+            <div className="mb-3 flex min-h-11 flex-wrap items-center justify-between gap-2">
+              <h3 className="font-medium">{active ? 'Tệp trong thư mục' : 'Tất cả tài liệu'}</h3>
+              {chosen.length > 0 && <button type="button" className={buttonVariants({ variant: 'secondary' }) + ' min-h-11'} onClick={() => setDialog({ documents: chosen })}><FolderInput />Chuyển {chosen.length} tệp</button>}
+            </div>
+            {library.isLoading || (folderId && folders.isLoading) ? <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm"><Loader2 className="size-4 motion-safe:animate-spin" />Đang tải tài liệu…</p> : rows.length ? (
+              <DocumentTable documents={rows} folderNames={active ? undefined : folderNames} selected={chosen.map((doc) => doc.id)} onSelect={setSelected} now={now} onOpen={opener.open} onReprocess={(doc) => void change(documentsAPI.reprocess, doc)} onCancel={cancellation.ask} onDelete={deletion.ask} />
+            ) : !problem && <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed px-4 py-12 text-center">
+              {active ? <FolderOpen className="mb-2 size-7 text-muted-foreground" /> : <LibraryBig className="mb-2 size-7 text-muted-foreground" />}
+              <p className="font-medium">{active ? 'Thư mục này đang trống' : 'Bạn chưa tải lên tài liệu nào'}</p>
+              <p className="text-sm text-muted-foreground">{active ? 'Chọn tệp trong thư viện rồi chuyển vào thư mục này.' : 'Dùng nút + trong ô chat để thêm tài liệu.'}</p>
+              {!active && <Link href="/conversation" className={buttonVariants({ variant: 'outline' }) + ' mt-2'}>Mở trò chuyện</Link>}
+            </div>}
+            {pages > 1 && <div className="mt-3 flex items-center justify-end gap-3 text-sm">
+              <button type="button" disabled={current === 0} className={buttonVariants({ variant: 'ghost' })} onClick={() => { setPage(current - 1); setSelected([]) }}>Trước</button>
+              {current + 1} / {pages}
+              <button type="button" disabled={current + 1 === pages} className={buttonVariants({ variant: 'ghost' })} onClick={() => { setPage(current + 1); setSelected([]) }}>Sau</button>
+            </div>}
+          </section>
         </div>
       </div>
-
-      <div
-        aria-hidden="true"
-        className={cn(
-          'pointer-events-none absolute inset-2 flex items-center justify-center rounded-xl border-2 border-dashed border-foreground/40 bg-background/80 text-[15px] font-medium transition-opacity',
-          dragging ? 'opacity-100' : 'opacity-0'
-        )}
-      >
-        Thả để tải lên
-      </div>
-
+      {dialog && <LibraryFolderDialog folders={folders.data ?? []} documents={dialog.documents}
+        onClose={() => setDialog(null)} onCreated={(folder) => {
+          cache.setQueryData<DocumentFolder[]>(folderKey, (old = []) => [...old, folder].sort((a, b) => a.name.localeCompare(b.name, 'vi')))
+          void folders.refetch()
+        }} onSaved={() => {
+          setNotice(dialog.documents.length ? `Đã chuyển ${dialog.documents.length} tệp.` : 'Đã tạo thư mục.')
+          setDialog(null); setSelected([]); void library.refetch()
+        }} />}
       <DocumentPreviewDialog {...opener.previewProps} />
       <DeleteDocumentDialog document={deletion.target} busy={deletion.busy} onConfirm={deletion.confirm} onDismiss={deletion.dismiss} />
-      <ConfirmDialog
-        open={cancellation.target !== null}
-        busy={cancellation.busy}
-        title="Dừng xử lý tài liệu?"
-        description={`Hệ thống sẽ dừng xử lý “${cancellation.target?.filename ?? ''}” và xoá file cùng dữ liệu đã tạo. Muốn dùng lại tài liệu này, bạn cần tải lên lại.`}
-        confirmLabel="Dừng xử lý"
-        busyLabel="Đang dừng"
-        onConfirm={cancellation.confirm}
-        onDismiss={cancellation.dismiss}
-      />
+      <ConfirmDialog open={cancellation.target !== null} busy={cancellation.busy} title="Dừng xử lý tài liệu?"
+        description={`Dừng xử lý sẽ xoá tệp “${cancellation.target?.filename ?? ''}” và dữ liệu đã tạo. Bạn có thể tải lại tệp từ ô chat.`}
+        confirmLabel="Dừng xử lý" busyLabel="Đang dừng" onConfirm={cancellation.confirm} onDismiss={cancellation.dismiss} />
     </div>
   )
+}
+
+function LibraryRoute() {
+  const folderId = useSearchParams().get('folder')
+  return <DocumentLibrary key={folderId ?? 'all'} folderId={folderId} />
+}
+
+export default function DocumentsPage() {
+  return <Suspense fallback={<PageHeader title="Tài liệu" />}><LibraryRoute /></Suspense>
 }

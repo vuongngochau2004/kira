@@ -57,7 +57,7 @@ export default function AuthPage() {
         <LogoMark size={32} className="mb-6" />
         <div className="mb-2 space-y-1">
           <h1 className="text-[20px] font-semibold tracking-tight">{registering ? 'Tạo tài khoản' : 'Đăng nhập KIRA'}</h1>
-          <p className="text-[13px] text-muted-foreground">Trợ lý tài liệu nội bộ của đơn vị.</p>
+          <p className="text-[13px] text-muted-foreground">Trợ lý AI cho công việc hằng ngày.</p>
         </div>
 
         {registering && (

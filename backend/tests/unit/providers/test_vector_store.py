@@ -116,3 +116,20 @@ async def test_a_collection_without_named_vectors_is_rejected() -> None:
     await store.upsert([_doc(ALICE, "moi", 0, [1.0, 0.0, 0.0], {5: 1.0})])
     hits = await store.hybrid_search([1.0, 0.0, 0.0], SparseVector([5], [1.0]), ALICE, 5, 10)
     assert [hit.text for hit in hits] == ["moi-0"]
+
+
+async def test_attachment_search_combines_owner_and_selected_files(
+    store: QdrantVectorStore,
+) -> None:
+    first, second = uuid.uuid4(), uuid.uuid4()
+    await store.upsert(
+        [
+            _doc(owner, str(doc), 0, [1.0, 0.0, 0.0], {11: 1.0})
+            for owner, doc in [(ALICE, first), (ALICE, second), (BOB, first)]
+        ]
+    )
+    hits = await store.hybrid_search(
+        [1.0, 0.0, 0.0], SparseVector([11], [1.0]), ALICE, 10, 10, document_ids=[first, second]
+    )
+    assert sorted(hit.payload["document_id"] for hit in hits) == sorted([str(first), str(second)])
+    assert all(hit.payload["user_id"] == str(ALICE) for hit in hits)

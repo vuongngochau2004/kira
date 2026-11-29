@@ -14,13 +14,16 @@ interface ChatInputProps {
   onStop?: () => void
   autoFocus?: boolean
   placeholder?: string
+  /** Above the text, e.g. the selected sources */
+  header?: React.ReactNode
+  /** Left of the send button, e.g. the + menu */
   controls?: React.ReactNode
   uploadPending?: boolean
 }
 
 /** The question box: Enter sends, Shift+Enter breaks the line; while answering the button stops it. */
 export const ChatInput = forwardRef<HTMLTextAreaElement, ChatInputProps>(
-  ({ value, onChange, onSubmit, isLoading, onStop, autoFocus = false, placeholder = 'Nhập câu hỏi…', controls, uploadPending = false }, ref) => {
+  ({ value, onChange, onSubmit, isLoading, onStop, autoFocus = false, placeholder = 'Nhắn tin cho Kira…', header, controls, uploadPending = false }, ref) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null)
     useImperativeHandle(ref, () => textareaRef.current as HTMLTextAreaElement)
 
@@ -39,8 +42,9 @@ export const ChatInput = forwardRef<HTMLTextAreaElement, ChatInputProps>(
           event.preventDefault()
           onSubmit()
         }}
-        className="flex flex-col gap-2 rounded-xl border border-input bg-card px-3.5 pb-2.5 pt-3 transition-colors focus-within:border-ring"
+        className="rounded-[26px] border border-input bg-background p-2.5 text-left shadow-[0_4px_22px_-8px_rgba(0,0,0,0.15)] transition-colors focus-within:border-ring dark:bg-card"
       >
+        {header}
         <textarea
           ref={textareaRef}
           value={value}
@@ -56,9 +60,9 @@ export const ChatInput = forwardRef<HTMLTextAreaElement, ChatInputProps>(
           rows={1}
           autoFocus={autoFocus}
           disabled={isLoading}
-          className="min-h-6 resize-none bg-transparent text-[15px] leading-6 outline-none placeholder:text-muted-foreground disabled:opacity-60"
+          className="block min-h-11 w-full resize-none bg-transparent px-3 py-2 text-base leading-7 outline-none placeholder:text-muted-foreground disabled:opacity-60"
         />
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex items-end justify-between gap-3">
           <div className="min-w-0 flex-1">{controls}</div>
           <button
             type={isLoading ? 'button' : 'submit'}
@@ -67,12 +71,12 @@ export const ChatInput = forwardRef<HTMLTextAreaElement, ChatInputProps>(
             aria-label={label}
             title={label}
             className={cn(
-              'flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity',
-              'hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+              'flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors',
+              'hover:bg-primary/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
               'disabled:bg-accent disabled:text-muted-foreground'
             )}
           >
-            {isLoading ? <Square className="size-2.5 fill-current" aria-hidden="true" /> : <ArrowUp className="size-4" strokeWidth={2.25} aria-hidden="true" />}
+            {isLoading ? <Square className="size-3.5 fill-current" aria-hidden="true" /> : <ArrowUp className="size-5" strokeWidth={2.25} aria-hidden="true" />}
           </button>
         </div>
       </form>
