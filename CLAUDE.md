@@ -102,9 +102,9 @@ Enforced by `backend/tests/unit/test_architecture.py`:
 4. Interfaces (ABC/Protocol) only where several real implementations exist. None exist today; add the path to
    `INTERFACE_FILES` together with the second implementation. Tests use fakes or monkeypatch.
 5. `tests/unit/<x>/` must match a `kira/<x>/` folder.
-6. `kira/assistant/` never imports `kira.capabilities`; `kira.deps` and `AGENT_PLUGINS` connect them. Named
-   exceptions: `assistant/scope.py` (ordered reading, until the general-assistant series moves it) and
-   `assistant/mcp/router.py` (an HTTP entry point that publishes built-in capabilities).
+6. `kira/assistant/` never imports `kira.capabilities`; `kira.deps` and `AGENT_PLUGINS` connect them (e.g.
+   `TurnScope` gets the knowledge reader and readability check as callables). One named exception:
+   `assistant/mcp/router.py`, an HTTP entry point that publishes built-in capabilities.
 7. `capabilities/<x>/` does not import another capability (only `capabilities/services.py`).
 
 Also:

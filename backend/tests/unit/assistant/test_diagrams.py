@@ -54,7 +54,11 @@ async def test_native_diagram_is_admitted_only_after_full_read():
         DocumentModel,
         Page,
     )
-    from kira.capabilities.knowledge.documents.reading import StoredReading
+    from kira.capabilities.knowledge.documents.reading import (
+        PinnedReadings,
+        StoredReading,
+        ensure_readable,
+    )
     from kira.capabilities.services import Services
     from kira.config import settings
     from kira.db.models import Document
@@ -89,7 +93,15 @@ async def test_native_diagram_is_admitted_only_after_full_read():
     async def search(_query):
         raise AssertionError("An explicitly selected file needs no discovery")
 
-    scope = TurnScope({file_id: source}, lookup, load, search, {}, None)
+    scope = TurnScope(
+        {file_id: source},
+        lookup,
+        PinnedReadings(load).read,
+        search,
+        {},
+        None,
+        check_readable=ensure_readable,
+    )
     services = Services(settings, None)
 
     class ScriptedRuntime:
@@ -133,17 +145,19 @@ async def test_explicit_parent_is_loaded_exactly_and_children_do_not_replace_it(
     from uuid import uuid4
 
     from kira.assistant.diagrams import DiagramBasis, DiagramReference, SavedDiagram
+    from kira.assistant.errors import ContextUnavailableError
     from kira.assistant.scope import TurnScope
-    from kira.capabilities.knowledge.documents.reading import ReadUnavailableError
 
     message_id, version_id, unrelated = uuid4(), uuid4(), uuid4()
     saved = SavedDiagram(version_id=version_id, graph=DiagramGraph.model_validate(APPROVAL))
     parent = DiagramReference(message_id=message_id, version_id=version_id)
-    scope = TurnScope({}, None, None, None, {version_id: (message_id, saved)}, parent)
+    scope = TurnScope(
+        {}, None, None, None, {version_id: (message_id, saved)}, parent, check_readable=None
+    )
     basis = DiagramBasis(kind="revision", parent_version_id=version_id)
-    with pytest.raises(ReadUnavailableError):
+    with pytest.raises(ContextUnavailableError):
         await scope.diagram_sources(basis)
-    with pytest.raises(ReadUnavailableError):
+    with pytest.raises(ContextUnavailableError):
         scope.load_parent(DiagramReference(message_id=unrelated, version_id=version_id))
     assert scope.load_parent(parent)["graph"]["edges"][2]["to"] == "submit"
     first, second = [await scope.diagram_sources(basis) for _ in range(2)]

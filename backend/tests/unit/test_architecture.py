@@ -17,18 +17,8 @@ DEPS_CONSUMERS = {"main.py", "router.py", "sse.py", "dependencies.py", "tasks.py
 # None exist today; add a path here together with the second implementation.
 INTERFACE_FILES: set[str] = set()
 
-READING = "kira.capabilities.knowledge.documents.reading"
 # The assistant core never imports a capability; kira.deps and AGENT_PLUGINS connect them.
 CORE_EXCEPTIONS = {
-    # Debt: TurnScope's ordered reading moves to the knowledge capability in the
-    # general-assistant series.
-    "assistant/scope.py": {
-        READING,
-        f"{READING}.OrderedEntry",
-        f"{READING}.ReadUnavailableError",
-        f"{READING}.StoredReading",
-        f"{READING}.ensure_readable",
-    },
     # HTTP entry point that publishes the built-in capabilities; it wires like kira.deps.
     "assistant/mcp/router.py": {
         "kira.capabilities.knowledge",
