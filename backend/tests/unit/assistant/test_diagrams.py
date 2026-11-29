@@ -90,14 +90,10 @@ async def test_native_diagram_is_admitted_only_after_full_read():
     async def load(_document):
         return StoredReading("e" * 64, model)
 
-    async def search(_query):
-        raise AssertionError("An explicitly selected file needs no discovery")
-
     scope = TurnScope(
         {file_id: source},
         lookup,
         PinnedReadings(load).read,
-        search,
         {},
         None,
         check_readable=ensure_readable,
@@ -152,7 +148,7 @@ async def test_explicit_parent_is_loaded_exactly_and_children_do_not_replace_it(
     saved = SavedDiagram(version_id=version_id, graph=DiagramGraph.model_validate(APPROVAL))
     parent = DiagramReference(message_id=message_id, version_id=version_id)
     scope = TurnScope(
-        {}, None, None, None, {version_id: (message_id, saved)}, parent, check_readable=None
+        {}, None, None, {version_id: (message_id, saved)}, parent, check_readable=None
     )
     basis = DiagramBasis(kind="revision", parent_version_id=version_id)
     with pytest.raises(ContextUnavailableError):

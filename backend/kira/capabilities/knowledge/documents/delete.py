@@ -54,3 +54,11 @@ class DeleteDocument:
         return await remove_document_data(
             document_id, document.storage_path, self.vector_store, self.storage
         )
+
+    async def delete_attachments(self, user_id: UUID, conversation_id: UUID) -> None:
+        """Delete every attachment of a conversation; a failed target is logged, not raised."""
+        for document in await self.repository.conversation_documents(user_id, conversation_id):
+            if await self.repository.delete_document(document.id, user_id):
+                await remove_document_data(
+                    document.id, document.storage_path, self.vector_store, self.storage
+                )

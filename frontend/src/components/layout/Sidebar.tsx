@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { FileText, MessageSquare, Search, SquarePen } from 'lucide-react'
+import { MessageSquare, Search, SquarePen } from 'lucide-react'
 import { LogoMark } from '@/components/common/LogoMark'
 import { IconButton } from '@/components/ui/icon-button'
 import { Kbd } from '@/components/ui/kbd'
@@ -11,16 +11,14 @@ import { useUiStore } from '@/components/layout/ui-store'
 import { useNewChat } from '@/components/layout/use-new-chat'
 import { RecentConversations } from '@/features/chat/components/RecentConversations'
 import { useConversationStore } from '@/features/chat/stores/conversation-store'
-import { useDocumentList } from '@/features/documents/hooks/use-document-list'
 import { useModKey } from '@/lib/use-mod-key'
 import { cn } from '@/lib/utils'
 
-function NavLink({ href, active, icon, label, count, onNavigate }: {
+function NavLink({ href, active, icon, label, onNavigate }: {
   href: string
   active: boolean
   icon: React.ReactNode
   label: string
-  count?: number
   onNavigate?: () => void
 }) {
   return (
@@ -35,19 +33,17 @@ function NavLink({ href, active, icon, label, count, onNavigate }: {
     >
       {icon}
       <span className="flex-1">{label}</span>
-      {count !== undefined && <span className="font-mono text-[11px]">{count}</span>}
     </Link>
   )
 }
 
-/** Navigation: new chat, search, the two views, recent conversations and the account. */
+/** Navigation: new chat, search, the chat view, recent conversations and the account. */
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname()
   const mod = useModKey()
   const newChat = useNewChat()
   const openPalette = useUiStore((state) => state.setPaletteOpen)
   const activeConversationId = useConversationStore((state) => state.activeConversationId)
-  const { data: documents } = useDocumentList()
 
   return (
     <nav aria-label="Thanh bên" className="flex h-full w-full flex-col gap-0.5 bg-sidebar px-2 py-2.5">
@@ -87,14 +83,6 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         active={pathname.startsWith('/conversation')}
         icon={<MessageSquare aria-hidden="true" />}
         label="Trò chuyện"
-        onNavigate={onNavigate}
-      />
-      <NavLink
-        href="/documents"
-        active={pathname.startsWith('/documents')}
-        icon={<FileText aria-hidden="true" />}
-        label="Tài liệu"
-        count={documents?.length}
         onNavigate={onNavigate}
       />
 

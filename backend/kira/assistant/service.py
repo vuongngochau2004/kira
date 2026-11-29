@@ -73,13 +73,10 @@ def _failed_diagram_outline(arguments: dict) -> str:
     return "\n".join(f"- {label}" for label in labels)
 
 
-def _context_available(kind: str, scope: TurnScope, diagram_enabled: bool) -> bool:
-    selected = bool(scope.selected_documents)
+def _context_available(kind: str, scope: TurnScope) -> bool:
     if kind == "diagram":
         return bool(scope.parents)
-    if kind == "document":
-        return selected or diagram_enabled
-    return diagram_enabled and not selected
+    return bool(scope.selected_documents)
 
 
 class TurnTools:
@@ -88,13 +85,12 @@ class TurnTools:
     ):
         available = registry.authorized(context.role)
         scope = context.scope
-        diagram_enabled = any(plugin.diagram_basis for plugin in available.values())
         self.allowed = {
             key: plugin
             for key, plugin in available.items()
             if plugin.context_kind is None
             or scope is not None
-            and _context_available(plugin.context_kind, scope, diagram_enabled)
+            and _context_available(plugin.context_kind, scope)
         }
         self.context, self.max_calls, self.progress = context, max_calls, progress
         self.calls = 0
@@ -324,18 +320,6 @@ class AgentChat:
                     text=f"Chưa tạo được sơ đồ hoàn chỉnh.\nDàn ý từ lượt này\n{tools.draft_outline}",
                 )
             )
-        if not parts and scope:
-            fallback = scope.discovery_fallback()
-            if fallback:
-                clarification, message = fallback
-                parts.append(
-                    Part(
-                        plugin="agent",
-                        format="text",
-                        status="clarification" if clarification else "missing",
-                        text=message,
-                    )
-                )
         if not parts:
             if not direct.strip() or tools.calls:
                 raise RuntimeError("Agent returned no usable result")

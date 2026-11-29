@@ -49,6 +49,7 @@ from kira.capabilities.knowledge.search.service import SearchDocuments
 from kira.capabilities.services import Services
 from kira.capabilities.weather import plugin as weather_plugin
 from kira.config import settings
+from kira.constants import DocumentStatus
 from kira.db.models import Document
 from kira.db.session import async_session_factory
 from kira.providers.embedding import TEIEmbedding
@@ -250,9 +251,24 @@ async def chat_turn_scope(
     *,
     sessions: Callable[[], AbstractAsyncContextManager[AsyncSession]] = async_session_factory,
 ) -> TurnScope:
-    selected = await document_repository(db).get_owned_read_sources(user_id, document_ids)
+    selected = await document_repository(db).get_owned_read_sources(
+        user_id, document_ids, conversation_id
+    )
     if set(selected) != set(document_ids):
         raise ReadUnavailableError("Không thể đọc tài liệu đã chọn.")
+    if conversation_id:
+        # A new chat uploads before its conversation exists; its first turn binds the files.
+        # Every later turn of the conversation can read all of its attachments.
+        repository = document_repository(db)
+        await repository.bind_attachments(
+            user_id,
+            conversation_id,
+            [key for key, item in selected.items() if not item.conversation_id],
+        )
+        attached = await repository.conversation_documents(user_id, conversation_id)
+        selected |= {
+            item.id: item for item in attached if item.status != DocumentStatus.CANCELLED.value
+        }
     if selected_parent and not conversation_id:
         raise DiagramNotFoundError
     parents, more, messages = {}, False, []
@@ -262,20 +278,17 @@ async def chat_turn_scope(
 
     async def lookup(ids: list[UUID]) -> dict[UUID, Document]:
         async with sessions() as session:
-            return await document_repository(session).get_owned_read_sources(user_id, ids)
+            return await document_repository(session).get_owned_read_sources(
+                user_id, ids, conversation_id
+            )
 
     async def load(document: Document) -> StoredReading:
         return await load_stored_model(get_storage(), document, max_bytes=MAX_MODEL_BYTES)
-
-    async def find(query: str) -> list[UUID]:
-        hits = await search_service().execute(query, user_id, limit=12)
-        return list(dict.fromkeys(UUID(hit.document_id) for hit in hits if hit.document_id))[:5]
 
     return TurnScope(
         selected,
         lookup,
         PinnedReadings(load).read,
-        find,
         parents,
         selected_parent,
         check_readable=ensure_readable,

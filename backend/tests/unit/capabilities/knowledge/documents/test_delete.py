@@ -72,3 +72,19 @@ async def test_delete_of_a_missing_document_raises_and_removes_nothing(
     with pytest.raises(DocumentNotFoundError):
         await DeleteDocument(repository, FakeStore(), storage).execute(DOC, USER)  # type: ignore[arg-type]
     assert storage.deleted == []
+
+
+async def test_deleting_a_conversation_removes_its_attachments() -> None:
+    attachment = SimpleNamespace(id=DOC, storage_path="u/a.pdf")
+    repository = FakeRepository(None)
+
+    async def conversation_documents(user_id: uuid.UUID, conversation_id: uuid.UUID) -> list:
+        return [attachment]
+
+    repository.conversation_documents = conversation_documents  # type: ignore[attr-defined]
+    store, storage = FakeStore(), FakeStorage()
+
+    await DeleteDocument(repository, store, storage).delete_attachments(USER, uuid.uuid4())  # type: ignore[arg-type]
+
+    assert repository.deletes == [(DOC, USER)]
+    assert store.deleted == [DOC] and storage.deleted == ["u/a.pdf", "u/a.pdf.model.json"]

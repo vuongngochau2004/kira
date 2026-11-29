@@ -3,7 +3,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import BigInteger, ForeignKey, Index, String, Text, UniqueConstraint, text
+from sqlalchemy import BigInteger, ForeignKey, Index, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -63,17 +63,6 @@ class User(Base):
         return f"<User(id={self.id}, email={self.email})>"
 
 
-class DocumentFolder(Base):
-    """A personal library folder."""
-
-    __tablename__ = "document_folders"
-    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_document_folder_name"),)
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-
-
 class Document(Base):
     """Uploaded document with denormalized counters."""
 
@@ -90,8 +79,9 @@ class Document(Base):
         ForeignKey("users.id"),
         nullable=False,
     )
-    folder_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("document_folders.id", name="fk_documents_folder")
+    # Set for a chat attachment: parsed for reading, never indexed, removed with the conversation.
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("conversations.id", name="fk_documents_conversation"), index=True
     )
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     file_type: Mapped[str] = mapped_column(String(50), nullable=False)

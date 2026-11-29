@@ -23,7 +23,13 @@ class UploadDocument:
         self.storage = storage
 
     async def execute(
-        self, user_id: uuid.UUID, filename: str, file_type: str, content: bytes, content_type: str
+        self,
+        user_id: uuid.UUID,
+        filename: str,
+        file_type: str,
+        content: bytes,
+        content_type: str,
+        conversation_id: uuid.UUID | None = None,
     ) -> Document:
         key = storage_path(user_id, filename)
         await self.storage.upload(key=key, data=content, content_type=content_type)
@@ -34,4 +40,5 @@ class UploadDocument:
             file_type=file_type,
             file_size=len(content),
             storage_path=key,
+            conversation_id=conversation_id,
         )
