@@ -3,10 +3,12 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from kira.agent.mcp.builtin import bind_builtin
-from kira.agent.registry import Plugin, Services
+from kira.agent.plugins.services import Services
+from kira.agent.registry import Plugin
 from kira.agent.schemas import Part, TurnContext
+from kira.agent.sources import SourceRange
 from kira.chat.answer import AnswerQuestion
-from kira.documents.reading import ReadUnavailableError, SourceRange
+from kira.documents.reading import ReadUnavailableError
 
 
 class DocumentQuestion(BaseModel):

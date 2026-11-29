@@ -2,7 +2,8 @@
 
 from kira.agent.diagrams import DiagramGraph, DiagramReference, DiagramResult, outline
 from kira.agent.mcp.builtin import bind_builtin
-from kira.agent.registry import Plugin, Services
+from kira.agent.plugins.services import Services
+from kira.agent.registry import Plugin
 from kira.agent.schemas import Part, TurnContext
 
 CREATE = "diagrams__create_diagram"

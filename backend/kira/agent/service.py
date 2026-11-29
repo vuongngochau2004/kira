@@ -11,14 +11,14 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ValidationError
 
 from kira.agent.actions import prepare_action
+from kira.agent.citations import MARKER
 from kira.agent.diagrams import DiagramBasis, SavedDiagram
+from kira.agent.errors import ContextUnavailableError
+from kira.agent.events import AnswerEvent
 from kira.agent.registry import Plugin, Registry
 from kira.agent.runtime import FRAME_LIMIT, RemainingNotice, Runtime, remote_call_deadline
 from kira.agent.schemas import Part, TurnContext
 from kira.agent.scope import TurnScope
-from kira.chat.answer import AnswerEvent
-from kira.chat.citations import MARKER
-from kira.documents.reading import ReadUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -217,7 +217,7 @@ class TurnTools:
                 )
                 part = part.model_copy(update={"diagram": diagram})
             return prepare_action(plugin, args, part, self.context.now)
-        except ReadUnavailableError as exc:
+        except ContextUnavailableError as exc:
             return Part(plugin=plugin.name, status="clarification", format="text", text=str(exc))
         except Exception as exc:
             logger.warning("Agent tool %s failed (%s)", plugin.name, type(exc).__name__)

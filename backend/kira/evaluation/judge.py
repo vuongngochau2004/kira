@@ -4,7 +4,7 @@ import logging
 import re
 from typing import Literal
 
-from kira.chat.citations import strip_markers
+from kira.agent.citations import strip_markers
 from kira.providers.llm import LLMClient
 
 logger = logging.getLogger(__name__)

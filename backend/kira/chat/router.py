@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kira.agent.actions import DecisionError, decide_action
+from kira.agent.errors import ContextUnavailableError
 from kira.agent.registry import Registry
 from kira.agent.schemas import ActionDecision, ActionPreview
 from kira.auth.dependencies import get_current_user
@@ -35,7 +36,6 @@ from kira.constants import (
 from kira.db.models import User
 from kira.db.session import get_session
 from kira.deps import agent_registry, chat_service, chat_turn_scope
-from kira.documents.reading import ReadUnavailableError
 
 router = APIRouter()
 limit_chat_request = limit_user_requests("chat", maximum=60, window_seconds=60)
@@ -67,7 +67,7 @@ async def chat_stream(
         )
     except DiagramNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Phiên bản sơ đồ không khả dụng.") from exc
-    except ReadUnavailableError as exc:
+    except ContextUnavailableError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return _chat_response(
         stream_chat_events(

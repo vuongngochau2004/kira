@@ -16,7 +16,8 @@ import httpx
 
 from kira.agent.mcp.builtin import bind_builtin
 from kira.agent.plugins import diagrams, documents, weather
-from kira.agent.registry import Registry, Services
+from kira.agent.plugins.services import Services
+from kira.agent.registry import Registry
 from kira.agent.runtime import Runtime
 from kira.agent.schemas import Part
 from kira.agent.service import AgentChat

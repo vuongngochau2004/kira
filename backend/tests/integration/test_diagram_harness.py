@@ -6,7 +6,8 @@ from uuid import UUID
 import pytest
 
 from kira.agent.plugins import diagrams, documents
-from kira.agent.registry import Registry, Services
+from kira.agent.plugins.services import Services
+from kira.agent.registry import Registry
 from kira.agent.runtime import Runtime
 from kira.agent.service import AgentChat
 from kira.evaluation.diagram_fixtures import SOURCE_ID, fixture_scope

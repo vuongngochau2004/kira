@@ -12,7 +12,8 @@ from sqlalchemy import JSON, Column, MetaData, Table, create_engine
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
-from kira.agent.registry import Plugin, Registry, Services
+from kira.agent.plugins.services import Services
+from kira.agent.registry import Plugin, Registry
 from kira.agent.schemas import Part
 from kira.agent.service import AgentChat
 from kira.chat.answer import AnswerQuestion

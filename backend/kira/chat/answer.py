@@ -9,11 +9,11 @@
 
 import logging
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
-from typing import Any, Literal
 from uuid import UUID
 
-from kira.chat.citations import check_citations, strip_markers
+from kira.agent.citations import strip_markers
+from kira.agent.events import AnswerEvent
+from kira.chat.citations import check_citations
 from kira.chat.prompts import (
     ANSWER_SYSTEM,
     REWRITE_SYSTEM,
@@ -31,19 +31,6 @@ NOT_FOUND = (
     "Bạn thử hỏi cụ thể hơn hoặc tải thêm tài liệu nhé."
 )
 _REWRITE_MAX_TOKENS = 128
-
-
-@dataclass(frozen=True)
-class AnswerEvent:
-    """``status`` and ``token`` go to the client as they are; ``final`` carries the checked result.
-
-    ``final.data``: ``answer``, ``citations``, ``metadata`` (saved with the message) and ``sources``
-    (the ``SearchHit`` list the LLM was given; used by the evaluation, never sent to the client).
-    """
-
-    kind: Literal["status", "token", "parts", "final"]
-    data: dict[str, Any]
-    after_save: bool = False
 
 
 class AnswerQuestion:

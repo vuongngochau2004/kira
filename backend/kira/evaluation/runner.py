@@ -2,7 +2,7 @@
 
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from uuid import UUID
 
 from kira.agent.service import AgentChat
@@ -54,15 +54,11 @@ def _matches(evidence: Evidence, item: dict) -> bool:
     return evidence.matches(item["filename"], item["page_start"], item["page_end"], item["text"])
 
 
-def _source(hit: SearchHit) -> dict:
-    return {
-        "filename": hit.filename,
-        "page_start": hit.page_start,
-        "page_end": hit.page_end,
-        "heading_path": hit.heading_path,
-        "score": hit.score,
-        "text": hit.text,
-    }
+def _source(hit: SearchHit | dict) -> dict:
+    """Project a source; agent turns hand back evidence that crossed MCP as plain dicts."""
+    data = hit if isinstance(hit, dict) else asdict(hit)
+    keys = ("filename", "page_start", "page_end", "heading_path", "score", "text")
+    return {key: data[key] for key in keys}
 
 
 def score(question: GoldenQuestion, result: QuestionResult) -> None:

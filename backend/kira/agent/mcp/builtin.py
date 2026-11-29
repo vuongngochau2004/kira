@@ -12,9 +12,9 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from pydantic import BaseModel
 
 from kira.agent.diagrams import DiagramResult, diagram_schema
+from kira.agent.errors import ContextUnavailableError
 from kira.agent.registry import Plugin
 from kira.agent.schemas import Part, TurnContext
-from kira.documents.reading import ReadUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +114,7 @@ def create_builtin_server(
                     resource, part, include_host_context=include_host_context
                 ),
             )
-        except ReadUnavailableError as exc:
+        except ContextUnavailableError as exc:
             if include_host_context and entry.context_kind:
                 return types.CallToolResult(
                     content=[types.TextContent(type="text", text=str(exc))],

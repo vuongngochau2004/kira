@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from kira.chat.answer import AnswerEvent
+from kira.agent.events import AnswerEvent
 from kira.evaluation.golden import Evidence, GoldenQuestion
 from kira.evaluation.runner import EvalRunner
 from kira.search.schemas import SearchHit

@@ -275,7 +275,7 @@ async def test_original_request_reconciles_after_a_racing_confirmation_loses_its
 
 async def test_diagram_replay_and_concurrent_children_keep_exact_saved_parent(chat, monkeypatch):
     from kira.agent.plugins import diagrams
-    from kira.agent.registry import Services
+    from kira.agent.plugins.services import Services
 
     graph = {
         "title": "Làm bánh",

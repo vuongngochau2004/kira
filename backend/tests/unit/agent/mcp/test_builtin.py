@@ -1,5 +1,5 @@
 import asyncio
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -70,7 +70,7 @@ async def test_documents_connections_bind_owner_and_history_outside_tool_schema(
             part = builtin_part("documents", "documents", wire)
             hit = hits[context.user_id]
             assert part.text == part.summary == f"{context.history[0]['content']} [1]."
-            assert part.evidence == [hit]
+            assert part.evidence == [asdict(hit)]  # evidence crosses MCP as JSON
             assert part.citations[0]["document_id"] == hit.document_id
             assert part.citations[0]["page_start"] == hit.page_start
             assert part.citations[0]["boxes"] == hit.boxes

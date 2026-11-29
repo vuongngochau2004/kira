@@ -12,7 +12,7 @@ from pydantic import (
     model_validator,
 )
 
-from kira.documents.reading import DiagramSource
+from kira.agent.sources import DiagramSource
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 NodeId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)]

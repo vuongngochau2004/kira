@@ -14,7 +14,8 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 
 from kira.agent.mcp.builtin import bind_builtin
-from kira.agent.registry import Plugin, Services
+from kira.agent.plugins.services import Services
+from kira.agent.registry import Plugin
 from kira.agent.schemas import Part, TurnContext
 from kira.config import Settings
 from kira.core.egress import require_plugin_host

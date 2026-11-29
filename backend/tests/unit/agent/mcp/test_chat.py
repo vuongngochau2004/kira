@@ -2,6 +2,7 @@
 
 import json
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -13,8 +14,8 @@ from starlette.applications import Starlette
 from starlette.routing import Mount
 
 from kira import deps
+from kira.agent.events import AnswerEvent
 from kira.chat import sse
-from kira.chat.answer import AnswerEvent
 from kira.chat.citations import check_citations
 from kira.config import Settings, settings
 from kira.search.schemas import SearchHit
@@ -157,7 +158,7 @@ async def test_chat_keeps_tool_origin_owner_and_history_across_turns(chat, tool_
             final = [event async for event in service.stream(query, owner, history)][-1].data
             hit = answers.documents[owner]
             answer, citations = check_citations(f"{hit.text} [1]", [hit])
-            assert final["sources"] == [hit]
+            assert final["sources"] == [asdict(hit)]  # evidence crosses MCP as JSON
             assert final["citations"] == citations
             assert final["answer"].startswith(answer)
             parts = {part["plugin"]: part for part in final["metadata"]["parts"]}

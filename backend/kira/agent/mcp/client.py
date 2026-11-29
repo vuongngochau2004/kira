@@ -17,12 +17,12 @@ from mcp.client.streamable_http import streamable_http_client
 from pydantic import BaseModel, ConfigDict
 from pydantic_core import PydanticSerializationError
 
+from kira.agent.citations import strip_markers
 from kira.agent.diagrams import DiagramResult, outline
 from kira.agent.mcp.config import RemoteServer
 from kira.agent.mcp.schema import supported_schema, validate_remote_value
 from kira.agent.registry import Plugin
 from kira.agent.schemas import Part, TurnContext
-from kira.chat.citations import strip_markers
 
 logger = logging.getLogger(__name__)
 _MAX_RESPONSE = 2 * 1024 * 1024
