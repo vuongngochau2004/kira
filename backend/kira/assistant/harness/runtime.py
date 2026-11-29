@@ -22,7 +22,7 @@ from kira.providers.harness_transport import RelaySettings, check_endpoint
 logger = logging.getLogger(__name__)
 
 ToolCall = Callable[[str, dict], Awaitable[dict]]
-BACKEND = Path(__file__).resolve().parents[2]
+BACKEND = Path(__file__).resolve().parents[3]
 FRAME_LIMIT = 512 * 1024
 # Inherited by tool dispatch tasks when the host starts its per-turn listener.
 remote_call_deadline: ContextVar[float | None] = ContextVar("remote_call_deadline", default=None)
@@ -187,7 +187,7 @@ async def isolated_worker(job: dict) -> dict:
         asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
-            "kira.assistant.worker",
+            "kira.assistant.harness.worker",
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,

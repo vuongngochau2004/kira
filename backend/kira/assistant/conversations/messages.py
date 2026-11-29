@@ -5,6 +5,7 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kira.assistant.actions.repository import supersede_previews
 from kira.assistant.conversations.history import bound_history
 from kira.assistant.conversations.repository import (
     create_conversation,
@@ -13,7 +14,6 @@ from kira.assistant.conversations.repository import (
     get_recent_owned_messages,
     title_new_conversation,
 )
-from kira.assistant.repository import supersede_previews
 from kira.db.models import Message
 
 logger = logging.getLogger(__name__)

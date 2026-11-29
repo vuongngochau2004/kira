@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 
-from kira.assistant import actions
+from kira.assistant.actions import service as actions
 from kira.assistant.conversations.router import limit_chat_request, router
 from kira.assistant.registry import Plugin, Registry
 from kira.assistant.schemas import Part

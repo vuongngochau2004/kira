@@ -17,7 +17,7 @@ def test_routing_hints_apply_only_to_explicit_diagram_requests():
 
 
 def test_worker_resolves_the_route_the_plugin_declares():
-    from kira.assistant import worker
+    from kira.assistant.harness import worker
     from kira.capabilities.diagrams import plugin
     from kira.capabilities.services import Services
     from kira.config import settings

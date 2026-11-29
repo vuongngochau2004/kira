@@ -7,7 +7,7 @@ from uuid import UUID
 import pytest
 from pydantic import BaseModel
 
-from kira.assistant.actions import prepare_action
+from kira.assistant.actions.service import prepare_action
 from kira.assistant.registry import Plugin, Registry
 from kira.assistant.schemas import Part
 

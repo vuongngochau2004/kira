@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kira.assistant.actions import DecisionError, decide_action
+from kira.assistant.actions.service import DecisionError, decide_action
 from kira.assistant.conversations.repository import (
     DEFAULT_TITLE,
     create_conversation,

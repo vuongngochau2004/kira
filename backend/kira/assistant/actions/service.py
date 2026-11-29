@@ -10,8 +10,8 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kira.assistant.actions.repository import lock_action_message, update_preview
 from kira.assistant.registry import Plugin, Registry
-from kira.assistant.repository import lock_action_message, update_preview
 from kira.assistant.schemas import ActionDecision, ActionPreview, Part, TurnContext
 from kira.db.models import Message
 

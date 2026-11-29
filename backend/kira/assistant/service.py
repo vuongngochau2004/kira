@@ -10,13 +10,18 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ValidationError
 
-from kira.assistant.actions import prepare_action
+from kira.assistant.actions.service import prepare_action
 from kira.assistant.citations import MARKER
 from kira.assistant.diagrams import DiagramBasis, SavedDiagram
 from kira.assistant.errors import ContextUnavailableError
 from kira.assistant.events import AnswerEvent
+from kira.assistant.harness.runtime import (
+    FRAME_LIMIT,
+    RemainingNotice,
+    Runtime,
+    remote_call_deadline,
+)
 from kira.assistant.registry import Plugin, Registry
-from kira.assistant.runtime import FRAME_LIMIT, RemainingNotice, Runtime, remote_call_deadline
 from kira.assistant.schemas import Part, TurnContext
 from kira.assistant.scope import TurnScope
 
