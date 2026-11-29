@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.auth.security import decode_token
 from kira.db.models import User
-from kira.db.session import get_session
+from kira.db.session import async_session_factory, get_session
 
 security = HTTPBearer(auto_error=False)
 
@@ -32,6 +32,23 @@ async def get_current_user(
     if not token and credentials:
         token = credentials.credentials
 
+    return await _active_user(token, db)
+
+
+async def get_bearer_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)],
+) -> User:
+    """Resolve the bearer before the MCP workflow starts and release its DB connection."""
+    token = credentials.credentials if credentials else None
+    async with async_session_factory() as db:
+        try:
+            return await _active_user(token, db)
+        except HTTPException as exc:
+            exc.headers = {"WWW-Authenticate": "Bearer"}
+            raise
+
+
+async def _active_user(token: str | None, db: AsyncSession) -> User:
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

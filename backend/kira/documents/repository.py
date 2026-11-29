@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from kira.constants import DocumentStatus
 from kira.db.models import Document, DocumentChunk, utc_now
@@ -41,6 +42,21 @@ class DocumentRepository:
         if user_id is not None:
             query = query.where(Document.user_id == user_id)
         return (await self.db.execute(query)).scalar_one_or_none()
+
+    async def get_owned_read_sources(self, user_id: UUID, ids: list[UUID]) -> dict[UUID, Document]:
+        if not ids:
+            return {}
+        result = await self.db.execute(
+            select(Document)
+            .options(noload(Document.chunks))
+            .where(
+                Document.user_id == user_id,
+                Document.id.in_(ids),
+                Document.deleted_at.is_(None),
+                Document.status != DocumentStatus.CANCELLED.value,
+            )
+        )
+        return {document.id: document for document in result.scalars()}
 
     async def list_documents(
         self, user_id: UUID, status: str | None = None, limit: int = 100, offset: int = 0
@@ -108,7 +124,12 @@ class DocumentRepository:
                 Document.user_id == user_id,
                 Document.status.not_in([*_BUSY, DocumentStatus.CANCELLED.value]),
             )
-            .values(status=DocumentStatus.PROCESSING.value, stage=stage, updated_at=utc_now())
+            .values(
+                status=DocumentStatus.PROCESSING.value,
+                stage=stage,
+                updated_at=utc_now(),
+                **({"parser_version": None} if stage == "parsing" else {}),
+            )
             .returning(Document.id)
         )
         await self.db.commit()

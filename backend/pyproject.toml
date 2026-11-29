@@ -24,6 +24,8 @@ dependencies = [
     "celery[redis]>=5.4.0",
     "deepseek-harness-sdk==0.2.2rc2",  # pins the platform runtime and bundled MCP plugin
     "mcp==1.30.0",
+    "jsonschema>=4.18,<5",  # validate discovered tool schemas and arguments
+    "referencing>=0.28",  # offline-only resolution for JSON Schema references
 ]
 
 [project.optional-dependencies]

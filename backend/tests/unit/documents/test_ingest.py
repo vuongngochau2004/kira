@@ -189,7 +189,7 @@ async def test_parse_failure_explains_pages_that_needed_ocr(monkeypatch) -> None
     from kira.documents import ingest
     from kira.documents.ingestion.model import Page
 
-    async def scanned(path: str, file_type: str, ocr: object) -> DocumentModel:
+    async def scanned(path: str, file_type: str, ocr: object, *, on_ocr) -> DocumentModel:
         error = "OCR failed: OCR is disabled or not configured"
         pages = [Page(number=n, width=595, height=842, ocr_used=True, error=error) for n in (1, 2)]
         return DocumentModel(parser="pymupdf", paginated=True, pages=pages, blocks=[])

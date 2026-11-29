@@ -117,3 +117,28 @@ async def test_a_new_conversation_has_no_history(monkeypatch) -> None:
     [line async for line in sse.stream_chat_events("q", USER, None, None, answer)]
 
     assert answer.history == []
+
+
+async def test_typed_result_is_published_only_after_save(monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+
+    metadata = {"parts_version": 2, "parts": [{"text": "Diagram", "diagram": {"version_id": "v1"}}]}
+    final = AnswerEvent("final", {"answer": "Diagram", "metadata": metadata, "citations": []})
+    events = [
+        AnswerEvent("status", {"stage": "tool"}),
+        AnswerEvent("token", {"text": "Diagram"}, after_save=True),
+        AnswerEvent("parts", {"version": 2, "parts": metadata["parts"]}, after_save=True),
+        final,
+    ]
+    save = AsyncMock(return_value=(CONVERSATION, MESSAGE))
+    monkeypatch.setattr(sse, "save_streamed_messages", save)
+    stream = sse.stream_chat_events("q", USER, None, None, FakeAnswer(events))
+    assert _events([await anext(stream)])[0]["type"] == "status"
+    save.assert_not_awaited()
+    assert _events([await anext(stream)])[0] == {"type": "token", "data": {"text": "Diagram"}}
+    save.assert_awaited_once()
+    assert [event["type"] for event in _events([line async for line in stream])] == [
+        "parts",
+        "citations",
+        "done",
+    ]

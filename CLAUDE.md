@@ -64,6 +64,10 @@ kira/
   search/          sparse.py (Vietnamese BM25 vectors), service.py (SearchDocuments), router (POST /search)
   chat/            answer.py (AnswerQuestion workflow), citations.py (marker check), prompts.py, sse.py,
                    router (conversation CRUD + stream), messages.py (persistence), repository, history
+  agent/           service.py (chat turn), runtime.py and worker.py (isolated Harness), registry.py,
+                   mcp_bridge.py (worker stdio entry point), plugins/ (packaged workflows)
+    mcp/           builtin.py (in-process servers), router.py (HTTP endpoints), client.py (outbound
+                   connections and tool discovery), config.py and schema.py (registration and validation)
   evaluation/      golden.py (golden set + evidence matching), runner.py (per-question scoring),
                    judge.py (LLM judge), report.py (metrics), cli.py (`make eval-docs`)
 ```
@@ -176,7 +180,10 @@ MCP. The API assembles canonical parts, preserves their document markers and emi
 `parts` event. Message metadata stores the parts for reload. `agent/plugins/documents.py` delegates
 to `AnswerQuestion`. The optional weather plugin resolves places locally and checks the public
 destination against its deployment policy. Plugin factories, including test-only prepare capabilities,
-are configured with `AGENT_PLUGINS`. [Configuration](docs/deployment.md#chat-workflows)
+are configured with `AGENT_PLUGINS`. Built-in documents and weather run through native
+MCP sessions bound to the authenticated turn. Add external read tools through `MCP_SERVERS`
+(connection URL, allowlist, roles and optional credential reference).
+[Configuration](docs/deployment.md#chat-workflows)
 
 ## Configuration Notes
 

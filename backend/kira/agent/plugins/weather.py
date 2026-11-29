@@ -13,8 +13,10 @@ from zoneinfo import ZoneInfo
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 
+from kira.agent.mcp.builtin import bind_builtin
 from kira.agent.registry import Plugin, Services
 from kira.agent.schemas import Part, TurnContext
+from kira.config import Settings
 from kira.core.egress import require_plugin_host
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
@@ -252,13 +254,11 @@ async def _lookup(
     )
 
 
-def create(
-    services: Services, *, client_factory: Callable[..., httpx.AsyncClient] | None = None
+def create_workflow(
+    settings: Settings, *, client_factory: Callable[..., httpx.AsyncClient] | None = None
 ) -> Plugin:
-    require_plugin_host(
-        "weather", FORECAST_URL, services.settings.app_env, services.settings.egress_allowed_hosts
-    )
-    timeout = services.settings.agent_weather_timeout_seconds
+    require_plugin_host("weather", FORECAST_URL, settings.app_env, settings.egress_allowed_hosts)
+    timeout = settings.agent_weather_timeout_seconds
 
     open_client = client_factory or httpx.AsyncClient
 
@@ -302,4 +302,12 @@ def create(
         ),
         arguments=WeatherArgs,
         handler=weather,
+    )
+
+
+def create(
+    services: Services, *, client_factory: Callable[..., httpx.AsyncClient] | None = None
+) -> Plugin:
+    return bind_builtin(
+        "weather", create_workflow(services.settings, client_factory=client_factory)
     )

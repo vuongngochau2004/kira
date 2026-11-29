@@ -17,13 +17,19 @@ import { CONVERSATIONS_KEY } from '@/features/chat/hooks/use-conversations'
 import { useConversationStore } from '@/features/chat/stores/conversation-store'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
 import { createStreamingStateBuilder, ensureFlatSources, type RawCitationItem } from '@/features/chat/streaming'
-import type { Message } from '@/features/chat/types'
+import { createUUID } from '@/lib/utils/uuid'
+import type { ChatSelection, ChatSubmission, Message } from '@/features/chat/types'
 
 /** Yield to the browser every few tokens so the answer paints while it streams. */
 const STREAM_PAINT_INTERVAL_TOKENS = 3
 const DISCONNECTED = 'Kết nối bị ngắt trước khi câu trả lời hoàn tất.'
 
 type StateBuilder = ReturnType<typeof createStreamingStateBuilder>
+type PendingTurn = {
+  content: string
+  submission: ChatSubmission
+  conversationId: string | null
+}
 
 function streamErrorMessage(data: unknown): string {
   if (typeof data !== 'object' || data === null) return 'Server error occurred'
@@ -48,13 +54,13 @@ function waitForNextPaint(): Promise<void> {
   return new Promise((resolve) => window.requestAnimationFrame(() => resolve()))
 }
 
-function newTurn(content: string, optimistic: boolean): [Message, Message] {
+function newTurn(content: string, optimistic: boolean, turnId: string): [Message, Message] {
   const now = Date.now()
   const user: Message = {
-    id: `user-${now}`, role: 'user', content, timestamp: new Date(now), unsaved: true, isOptimistic: optimistic,
+    id: `user-${turnId}`, role: 'user', content, timestamp: new Date(now), unsaved: true, isOptimistic: optimistic,
   }
   const assistant: Message = {
-    id: `assistant-${now}`, role: 'assistant', content: '', timestamp: new Date(now),
+    id: `assistant-${turnId}`, role: 'assistant', content: '', timestamp: new Date(now),
     streamingState: 'connecting', isStreaming: true, isOptimistic: optimistic,
   }
   return [user, assistant]
@@ -86,8 +92,7 @@ export function useChat() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [isCreatingConversation, setIsCreatingConversation] = useState(false)
-  /** A first question whose conversation could not be created; "Thử lại" sends it again */
-  const [failedMessage, setFailedMessage] = useState<string | null>(null)
+  const [failedTurn, setFailedTurn] = useState<PendingTurn | null>(null)
 
   const abortControllerRef = useRef<AbortController | null>(null)
   const stateBuilderRef = useRef<StateBuilder | null>(null)
@@ -123,25 +128,30 @@ export function useChat() {
     ))
   }, [])
 
-  const streamAnswer = useCallback(async (content: string, conversationId: string, userId: string, assistantId: string) => {
+  const streamAnswer = useCallback(async (turn: PendingTurn, conversationId: string, userId: string, assistantId: string) => {
+    const { content, submission } = turn
     const abortController = new AbortController()
     const builder = createStreamingStateBuilder()
     abortControllerRef.current = abortController
     stateBuilderRef.current = builder
     assistantMsgIdRef.current = assistantId
     setIsLoading(true)
-    const fail = (text: string) => patchMessage(assistantId, {
-      content: `❌ ${text}`, streamingState: 'error', isStreaming: false, unsaved: true, sources: undefined,
-    })
+    const fail = (text: string) => {
+      setError(text)
+      setFailedTurn({ ...turn, conversationId })
+      patchMessage(assistantId, {
+        content: text, streamingState: 'error', isStreaming: false, unsaved: true,
+        sources: undefined, parts: undefined,
+      })
+    }
 
     try {
       let tokens = 0
-      for await (const { type, data } of chatAPI.streamMessage(content, conversationId, abortController.signal)) {
+      for await (const { type, data } of chatAPI.streamMessage(content, conversationId, abortController.signal, submission)) {
         if (abortController.signal.aborted || abortControllerRef.current !== abortController) break
         if (type === 'error') {
           const message = streamErrorMessage(data)
-          setError(message)
-          fail(`Error: ${message}`)
+          fail(message)
           return
         }
         builder.processChunk(type, data)
@@ -173,7 +183,6 @@ export function useChat() {
         return
       }
       const message = errorMessage(err, 'Failed to send message. Please check your connection.')
-      setError(message)
       fail(message)
     } finally {
       if (abortControllerRef.current === abortController) {
@@ -211,6 +220,7 @@ export function useChat() {
     cleanup()
     setError(null)
     setMessages([])
+    setFailedTurn(null)
     replaceSourcesForConversation(activeConversationId, [])
     loadConversation(activeConversationId)
   }, [activeConversationId, mounted, isAuthenticated, isCreatingConversation, cleanup, loadConversation, replaceSourcesForConversation])
@@ -220,14 +230,14 @@ export function useChat() {
   useEffect(() => {
     if (activeConversationId || !mounted || !isAuthenticated) return
     cleanup()
-    setFailedMessage(null)
+    setFailedTurn(null)
     setError(null)
     setMessages([])
     resetSources()
   }, [activeConversationId, mounted, isAuthenticated, cleanup, resetSources])
 
-  const sendFirstQuestion = useCallback(async (content: string) => {
-    const [user, assistant] = newTurn(content, true)
+  const sendFirstQuestion = useCallback(async (turn: PendingTurn) => {
+    const [user, assistant] = newTurn(turn.content, true, turn.submission.client_turn_id)
     assistantMsgIdRef.current = assistant.id
     firstQuestionPendingRef.current = true
     setIsLoading(true)
@@ -244,35 +254,44 @@ export function useChat() {
       setIsCreatingConversation(false)
       if (!firstQuestionPendingRef.current) return // stopped while the conversation was being created
       firstQuestionPendingRef.current = false
-      await streamAnswer(content, id, user.id, assistant.id)
+      await streamAnswer(turn, id, user.id, assistant.id)
     } catch (err: unknown) {
       firstQuestionPendingRef.current = false
       setError(errorMessage(err, 'Failed to create conversation. Please try again.'))
-      setFailedMessage(content)
+      setFailedTurn(turn)
       setIsCreatingConversation(false)
       setMessages((prev) => prev.filter((msg) => msg.id !== user.id && msg.id !== assistant.id))
       setIsLoading(false)
     }
   }, [setActiveConversation, streamAnswer])
 
-  const sendMessage = useCallback(async (raw: string) => {
-    const content = raw.trim()
-    if (!content || isLoading || isCreatingConversation) return
+  const sendTurn = useCallback(async (turn: PendingTurn) => {
+    if (isLoading || isCreatingConversation || turn.conversationId !== activeConversationId) return
     setError(null)
-    setFailedMessage(null)
-    if (!activeConversationId) {
-      await sendFirstQuestion(content)
+    setFailedTurn(null)
+    if (!turn.conversationId) {
+      await sendFirstQuestion(turn)
       return
     }
     cleanup()
-    const [user, assistant] = newTurn(content, false)
-    setMessages((prev) => [...prev, user, assistant])
-    await streamAnswer(content, activeConversationId, user.id, assistant.id)
+    const [user, assistant] = newTurn(turn.content, false, turn.submission.client_turn_id)
+    setMessages((prev) => [...prev.filter((item) => item.id !== user.id && item.id !== assistant.id), user, assistant])
+    await streamAnswer(turn, turn.conversationId, user.id, assistant.id)
   }, [activeConversationId, cleanup, isCreatingConversation, isLoading, sendFirstQuestion, streamAnswer])
 
+  const sendMessage = useCallback(async (raw: string, selection?: ChatSelection) => {
+    const content = raw.trim()
+    if (!content) return
+    await sendTurn({
+      content,
+      conversationId: activeConversationId,
+      submission: { ...selection, client_turn_id: createUUID() },
+    })
+  }, [activeConversationId, sendTurn])
+
   const retryMessage = useCallback(() => {
-    if (failedMessage) sendMessage(failedMessage)
-  }, [failedMessage, sendMessage])
+    if (failedTurn) void sendTurn(failedTurn)
+  }, [failedTurn, sendTurn])
 
   const stopGenerating = useCallback(() => {
     firstQuestionPendingRef.current = false
@@ -291,6 +310,6 @@ export function useChat() {
     stopGenerating,
     retryMessage,
     activeConversationId,
-    isRetryable: failedMessage !== null,
+    isRetryable: failedTurn !== null,
   }
 }

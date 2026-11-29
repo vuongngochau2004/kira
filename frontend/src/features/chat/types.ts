@@ -27,3 +27,18 @@ export interface Message {
   /** Not saved: the answer did not complete */
   unsaved?: boolean
 }
+
+
+export interface DiagramParent {
+  message_id: string
+  version_id: string
+}
+
+export interface ChatSelection {
+  document_ids?: string[]
+  diagram_parent?: DiagramParent
+}
+
+export interface ChatSubmission extends ChatSelection {
+  client_turn_id: string
+}

@@ -21,13 +21,21 @@ from kira.chat.repository import (
     soft_delete_conversation,
 )
 from kira.chat.schemas import ChatStreamRequest, ConversationCreate
-from kira.chat.sse import stream_chat_events
+from kira.chat.sse import replay_events, stream_chat_events
+from kira.chat.turns import (
+    DiagramNotFoundError,
+    TurnConflictError,
+    public_metadata,
+    saved_turn,
+    turn_key,
+)
 from kira.constants import (
     ERR_CONVERSATION_NOT_FOUND,
 )
 from kira.db.models import User
 from kira.db.session import get_session
-from kira.deps import agent_registry, chat_service
+from kira.deps import agent_registry, chat_service, chat_turn_scope
+from kira.documents.reading import ReadUnavailableError
 
 router = APIRouter()
 limit_chat_request = limit_user_requests("chat", maximum=60, window_seconds=60)
@@ -40,26 +48,43 @@ async def chat_stream(
     db: AsyncSession = Depends(get_session),
     _: None = Depends(limit_chat_request),
 ):
-    """Answer one question over SSE (event types in ``chat/sse.py``)."""
-    conversation_id = None
-    if request.conversation_id:
-        conversation = await get_conversation(
-            conversation_id=uuid.UUID(request.conversation_id), user_id=current_user.id, db=db
-        )
-        if not conversation:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail=ERR_CONVERSATION_NOT_FOUND
-            )
-        conversation_id = conversation.id
+    """Answer one question over SSE."""
+    user_id = current_user.id
+    key = turn_key(user_id, request)
+    try:
+        replay = await saved_turn(db, user_id, key) if key else None
+    except TurnConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if replay is not None:
+        return _chat_response(replay_events(replay))
 
-    return StreamingResponse(
+    conversation_id = request.conversation_id
+    if conversation_id and not await get_conversation(conversation_id, user_id, db):
+        raise HTTPException(status_code=404, detail=ERR_CONVERSATION_NOT_FOUND)
+    try:
+        scope = await chat_turn_scope(
+            db, user_id, conversation_id, request.document_ids, request.diagram_parent
+        )
+    except DiagramNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Phiên bản sơ đồ không khả dụng.") from exc
+    except ReadUnavailableError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return _chat_response(
         stream_chat_events(
             request.message,
-            current_user.id,
+            user_id,
             conversation_id,
             db,
             chat_service(current_user.role, conversation_id),
-        ),
+            scope=scope,
+            key=key,
+        )
+    )
+
+
+def _chat_response(events) -> StreamingResponse:
+    return StreamingResponse(
+        events,
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache, no-transform",
@@ -153,7 +178,7 @@ async def get_conversation_detail(
             "role": msg.role,
             "content": msg.content,
             "sources": msg.sources,
-            "metadata": msg.meta_data or {},
+            "metadata": public_metadata(msg.meta_data),
             "created_at": msg.created_at.isoformat(),
         }
         for msg in messages

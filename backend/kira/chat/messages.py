@@ -10,9 +10,11 @@ from kira.chat.history import bound_history
 from kira.chat.repository import (
     create_conversation,
     create_message,
+    get_conversation,
     get_recent_owned_messages,
     title_new_conversation,
 )
+from kira.db.models import Message
 
 logger = logging.getLogger(__name__)
 
@@ -22,32 +24,21 @@ async def load_conversation_history(
     user_id: uuid.UUID,
     db: AsyncSession,
 ) -> list[dict[str, str]]:
-    """Load conversation history for context if conversation exists.
-
-    Args:
-        conversation_id: UUID of conversation or None
-        db: Database session
-
-    Returns:
-        List of message dicts with role and content
-    """
+    """Load bounded text history for callers that do not supply a turn snapshot."""
     if not conversation_id:
         return []
-
     try:
-        messages = await get_recent_owned_messages(conversation_id, user_id, db=db)
-        return bound_history(
-            [
-                {
-                    "role": msg.role,
-                    "content": msg.content,
-                }
-                for msg in messages
-            ]
-        )
+        return message_history(await get_recent_owned_messages(conversation_id, user_id, db=db))
     except Exception:
         logger.warning("Failed to load conversation history", exc_info=True)
         return []
+
+
+def message_history(messages: list[Message]) -> list[dict[str, str]]:
+    return [
+        dict(turn)
+        for turn in bound_history([{"role": msg.role, "content": msg.content} for msg in messages])
+    ]
 
 
 async def ensure_conversation_exists(
@@ -89,6 +80,8 @@ async def save_streamed_messages(
     citations: list,
     metadata: dict | None,
     db: AsyncSession,
+    *,
+    message_id: uuid.UUID | None = None,
 ) -> tuple[uuid.UUID, uuid.UUID]:
     """Save user and assistant messages from streaming session.
 
@@ -104,6 +97,11 @@ async def save_streamed_messages(
     Returns:
         Tuple of conversation UUID and created message UUID
     """
+    if conversation_id is not None and not await get_conversation(
+        conversation_id, user_id, db, lock=True
+    ):
+        raise ValueError("Conversation no longer available")
+
     # Ensure conversation exists
     conv_id = await ensure_conversation_exists(conversation_id, user_id, query, db, commit=False)
     await title_new_conversation(conv_id, query, db)
@@ -133,6 +131,7 @@ async def save_streamed_messages(
         metadata=metadata,
         db=db,
         commit=False,
+        message_id=message_id,
     )
     await db.commit()
     return conv_id, msg.id

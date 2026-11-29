@@ -1,11 +1,17 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue
 
+from kira.agent.diagrams import DiagramResult, SavedDiagram
 from kira.search.schemas import SearchHit
+
+if TYPE_CHECKING:
+    from kira.agent.scope import TurnScope
 
 
 @dataclass(frozen=True)
@@ -15,6 +21,7 @@ class TurnContext:
     role: str
     history: list[dict[str, str]]
     now: datetime
+    scope: TurnScope | None = None
 
 
 class ActionPreview(BaseModel):
@@ -35,11 +42,15 @@ class DisplayPart(BaseModel):
     plugin: str = Field(min_length=1, max_length=64)
     status: Literal["success", "missing", "clarification", "unavailable"] = "success"
     text: str = Field(min_length=1)
+    format: Literal["text", "markdown"] = "markdown"
     attribution: str | None = None
     action: ActionPreview | None = None
+    diagram: SavedDiagram | None = None
 
 
 class Part(DisplayPart):
+    diagram_result: DiagramResult | None = Field(default=None, exclude=True)
+    context_data: dict | None = Field(default=None, exclude=True)
     citations: list[dict] = Field(default_factory=list)
     # Internal evidence for the evaluator and short context for dependent tool calls.
     evidence: list[SearchHit] = Field(default_factory=list, exclude=True)

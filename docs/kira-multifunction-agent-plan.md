@@ -45,6 +45,54 @@ flowchart TD
     Worker -->|Completion| Turn
 ```
 
+### Extending KIRA with MCP servers
+
+**Goal.** An operator can add a compatible read-only tool server to KIRA by changing deployment configuration. Claude Code and Codex provide the design inspiration. External client access is optional. The acceptance client for the first release is KIRA chat.
+
+```mermaid
+flowchart LR
+    Worker["Harness · chooses a tool"] <-->|Allowed schemas and call receipts| Host["KIRA host · tool registry and executor"]
+    Host <-->|MCP list and call| Docs["documents-server · in the API process"]
+    Host <-->|MCP list and call| Weather["weather-server · opt-in"]
+    Host <-->|Configured MCP connection| Catalog["catalog-server · extension example"]
+    Docs --> RAG["AnswerQuestion and existing retrieval"]
+    Weather --> Provider["Weather provider"]
+```
+
+#### Contracts and deployment
+
+- A **server** owns a set of tools. A **connection** is the host's configured reference to a server. A **tool** is a named operation with an input schema. A **workflow** is the implementation behind a tool. An operator can register a server directly. A plugin can optionally bundle connection configuration and skills for distribution.
+- Use domain and action names: `documents-server` exposes `ask_documents(query)`; `weather-server` exposes `get_weather(location, when)`. A server may expose additional operations later. Keep chat-specific SSE, stored parts and Harness naming inside KIRA.
+- Host the document MCP application alongside FastAPI in the first release and reuse the existing RAG dependencies. The optional weather application can also run in the same deployment. Use distinct logical MCP endpoints. A future move of documents to a separate process also needs user-scoped credentials and a trusted citation adapter on the HTTP connection. Support Streamable HTTP first. Access by external clients, a public ingress, separately managed containers and local stdio process supervision are independent deployment choices.
+- For documents, bind the authenticated user to the document resource. Validate the identity at the document handler and enforce ownership during retrieval. For remote resources, bind credentials to the individual connection. Connection names and advertised server names are labels; credential and citation handling must be configured independently of those labels. Preserve the existing egress policy for weather and send only the resolved place and time required by the provider.
+- A generic tool produces a bounded text result with server attribution. The document result also carries numbered citations, document IDs and page locations. A host adapter renders those as existing citation parts. Domain-specific UI and actions with side effects need explicit support.
+
+#### Registering an existing server
+
+Example value of the `MCP_SERVERS` deployment setting for an existing service:
+
+```json
+{
+  "catalog": {
+    "url": "https://catalog.internal/mcp",
+    "allowedTools": ["lookup"],
+    "roles": ["admin"]
+  }
+}
+```
+
+After restart or configuration reload the host initializes the connection, follows paginated `tools/list` and exposes only tools permitted for that user. Preserve the pair `(connection ID, advertised tool name)` internally and map it to a unique Harness function name. Recheck permissions and validate inputs at dispatch, then issue `tools/call` to that connection. Reuse discoveries only within compatible authorization scopes; do not wait for every remote server on every turn. Use separate timeouts and mark unavailable tools explicitly. A server outage must leave unrelated tools usable.
+
+#### Implementation order and acceptance
+
+1. **Baseline.** Measure direct, document, weather and mixed turns. Capture routing, evidence recall, citation pages and time to first visible answer on the existing model and corpus.
+2. **Registry and MCP client.** Build one discovery and dispatch path in the host. Test overlapping tool names, role filtering, denied calls, expired credentials, cancellation and a slow or unavailable server. Limit the initial capability to operator-approved read operations.
+3. **Documents.** Wrap the existing answer workflow; select the host adapter and credential binding by configuration. Verify two users querying identically named files, follow-up questions, grounded citations, provider failures, and live versus reloaded conversations. Retain compatibility with previously persisted citation parts.
+4. **Weather.** Wrap the existing lookup as an opt-in MCP server using the same connection mechanism. Verify attribution, forecast validity, and a mixed turn that uses a document to identify a place. An offline weather endpoint must not delay a direct answer by its connection timeout.
+5. **Extension acceptance.** Add the independently running catalog fixture using the configuration above. An admin can call it through the normal chat endpoint; an ordinary user cannot. Rename the connection, test a second server with the same bare tool name, then remove the connection. Require zero changes to the worker, registry code, UI or the existing two services. Repeat the baseline with both healthy and degraded connections.
+
+If external clients become a product requirement, add a separate acceptance suite for client credential acquisition and renewal, private-network reachability and document data handling. The following sections describe the earlier chat rollout and its local plugin mechanism.
+
 ### What the agent decides
 
 - A general question can finish in the worker. A question about internal policy calls
@@ -58,7 +106,7 @@ flowchart TD
   and the standalone search endpoint retain their own authenticated entry points. The single
   agent entry applies to conversational requests.
 
-### How to add a workflow
+### How to add a local workflow in the earlier implementation
 
 Use the existing `Plugin` factory and `AGENT_PLUGINS` deployment list. Each workflow supplies a
 stable name, a description explaining when to call it, a Pydantic argument schema, permitted

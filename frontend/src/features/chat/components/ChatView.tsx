@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { PanelRight } from 'lucide-react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { IconButton } from '@/components/ui/icon-button'
+import { ComposerSources, MAX_SELECTED_DOCUMENTS, type SelectedDiagram } from '@/features/chat/components/ComposerSources'
 import { ChatInput } from '@/features/chat/components/ChatInput'
 import { MessageRow } from '@/features/chat/components/MessageRow'
 import { UNTITLED } from '@/features/chat/components/RecentConversations'
@@ -12,7 +13,8 @@ import { latestAnswerSources } from '@/features/chat/conversation-sources'
 import { useChatScroll } from '@/features/chat/hooks/use-chat-scroll'
 import { useConversations } from '@/features/chat/hooks/use-conversations'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
-import type { Message } from '@/features/chat/types'
+import type { ChatSelection, DiagramParent, Message } from '@/features/chat/types'
+import type { Document } from '@/features/documents/api'
 import { useDocumentList } from '@/features/documents/hooks/use-document-list'
 import { useModKey } from '@/lib/use-mod-key'
 
@@ -21,7 +23,7 @@ const COPIED_FEEDBACK_MS = 1600
 interface ChatViewProps {
   messages: Message[]
   isLoading: boolean
-  onSendMessage: (content: string) => void
+  onSendMessage: (content: string, selection?: ChatSelection) => void
   onStopGenerating?: () => void
   error?: string | null
   activeConversationId?: string | null
@@ -75,6 +77,21 @@ export function ChatView({
   const resetSources = useSourcesStore((state) => state.reset)
   const { data: conversations } = useConversations()
   const [input, setInput] = useState('')
+  const [selectedDocuments, setSelectedDocuments] = useState<Document[]>([])
+  const [selectedDiagram, setSelectedDiagram] = useState<SelectedDiagram | null>(null)
+  const [uploadPending, setUploadPending] = useState(false)
+  const documentScope = useRef(activeConversationId)
+  const viewScope = useRef(activeConversationId)
+  viewScope.current = activeConversationId
+
+  useEffect(() => {
+    if (documentScope.current !== activeConversationId) {
+      documentScope.current = activeConversationId
+      setSelectedDocuments([])
+      setSelectedDiagram(null)
+      setUploadPending(false)
+    }
+  }, [activeConversationId])
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
@@ -104,11 +121,26 @@ export function ChatView({
   }, [])
 
   const submit = useCallback(() => {
-    if (!input.trim() || isLoading) return
-    onSendMessage(input.trim())
+    if (!input.trim() || isLoading || uploadPending) return
+    const selection: ChatSelection = {}
+    if (selectedDocuments.length) selection.document_ids = selectedDocuments.map((item) => item.id)
+    if (selectedDiagram) {
+      const { message_id, version_id } = selectedDiagram
+      selection.diagram_parent = { message_id, version_id }
+    }
+    if (selection.document_ids || selection.diagram_parent) onSendMessage(input.trim(), selection)
+    else onSendMessage(input.trim())
+    setSelectedDocuments([])
+    setSelectedDiagram(null)
     setInput('')
     focusInput()
-  }, [focusInput, input, isLoading, onSendMessage])
+  }, [focusInput, input, isLoading, onSendMessage, selectedDocuments, selectedDiagram, uploadPending])
+
+  const selectDiagram = useCallback((parent: DiagramParent, title: string) => {
+    if (isLoading) return
+    setSelectedDiagram({ ...parent, title })
+    focusInput()
+  }, [focusInput, isLoading])
 
   const copyMessage = useCallback(async (message: Message) => {
     try {
@@ -135,6 +167,25 @@ export function ChatView({
       onSubmit={submit}
       isLoading={isLoading}
       onStop={onStopGenerating}
+      uploadPending={uploadPending}
+      controls={
+        <ComposerSources
+          key={activeConversationId ?? 'new'}
+          selected={selectedDocuments}
+          parent={selectedDiagram}
+          disabled={isLoading}
+          onSelect={(document) => {
+            if (viewScope.current !== activeConversationId) return
+            setSelectedDocuments((current) => current.length < MAX_SELECTED_DOCUMENTS && !current.some((item) => item.id === document.id)
+              ? [...current, document] : current)
+          }}
+          onRemove={(id) => setSelectedDocuments((current) => current.filter((item) => item.id !== id))}
+          onRemoveParent={() => setSelectedDiagram(null)}
+          onUploadPending={(pending) => {
+            if (viewScope.current === activeConversationId) setUploadPending(pending)
+          }}
+        />
+      }
       autoFocus={empty}
       placeholder={empty ? 'Nhập câu hỏi…' : 'Hỏi tiếp…'}
     />
@@ -175,6 +226,7 @@ export function ChatView({
                   onCitationClick={(index, source) => openSource(message.sources ?? [source], index)}
                   onCopy={copyMessage}
                   onEdit={editMessage}
+                  onSelectDiagram={selectDiagram}
                 />
               ))}
               {/* Room below a new question so it can sit at the top while its answer streams */}

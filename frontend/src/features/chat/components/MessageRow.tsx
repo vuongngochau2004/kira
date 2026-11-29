@@ -5,8 +5,9 @@ import { Check, Copy, Pencil } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import type { AnswerPart } from '@/features/chat/answer-parts'
 import { ActionPreview } from '@/features/chat/components/ActionPreview'
+import { DiagramPreview } from '@/features/chat/components/DiagramPreview'
 import { StreamingText } from '@/features/chat/components/StreamingText'
-import type { ChatSource, Message } from '@/features/chat/types'
+import type { ChatSource, DiagramParent, Message } from '@/features/chat/types'
 import { cn } from '@/lib/utils'
 
 function streamLabel(message: Message): string | null {
@@ -28,6 +29,7 @@ interface MessageRowProps {
   onCitationClick: (index: number, source: ChatSource) => void
   onCopy: (message: Message) => void
   onEdit: (message: Message) => void
+  onSelectDiagram?: (parent: DiagramParent, title: string) => void
 }
 
 const partNames = new Map([['documents', 'Tài liệu'], ['weather', 'Thời tiết'], ['agent', 'Trả lời']])
@@ -37,12 +39,17 @@ const outcomeLabels = {
   unavailable: 'Tạm thời không khả dụng',
 }
 
-function AnswerParts({ parts, sources, onCitationClick, messageId, conversationId }: {
+function PlainAnswer({ text }: { text: string }) {
+  return <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.7]">{text}</p>
+}
+
+function AnswerParts({ parts, sources, onCitationClick, messageId, conversationId, onSelectDiagram }: {
   parts: AnswerPart[]
   sources?: ChatSource[]
   onCitationClick: MessageRowProps['onCitationClick']
   messageId: string
   conversationId?: string
+  onSelectDiagram?: MessageRowProps['onSelectDiagram']
 }) {
   return (
     <div className="space-y-4">
@@ -50,9 +57,27 @@ function AnswerParts({ parts, sources, onCitationClick, messageId, conversationI
         <div key={index} className="space-y-1">
           {parts.length > 1 && <h3 className="text-[14px] font-semibold">{partNames.get(part.plugin) ?? part.plugin}</h3>}
           {part.status !== 'success' && <p className="text-[13px] text-muted-foreground">{outcomeLabels[part.status]}</p>}
-          <StreamingText content={part.text} className="text-[15px] leading-[1.7]" sources={sources} onCitationClick={onCitationClick} />
-          {part.attribution && !part.text.includes(part.attribution) && (
+          {part.previewUnavailable && <p role="status" className="text-xs text-muted-foreground">Không thể hiển thị hình xem trước.</p>}
+          {part.diagram ? (
+            <DiagramPreview diagram={part.diagram} fallback={part.text} />
+          ) : part.format === 'text' ? (
+            <PlainAnswer text={part.text} />
+          ) : (
+            <StreamingText content={part.text} className="text-[15px] leading-[1.7]" sources={sources} onCitationClick={onCitationClick} />
+          )}
+          {part.attribution && (part.format === 'text' || !part.text.includes(part.attribution)) && (
             <p className="text-[12px] text-muted-foreground">{part.attribution}</p>
+          )}
+          {part.diagram && conversationId && onSelectDiagram && (
+            <button
+              type="button"
+              className="rounded px-1 py-1 text-xs font-medium underline underline-offset-2"
+              onClick={() => {
+                if (part.diagram) onSelectDiagram({ message_id: messageId, version_id: part.diagram.version_id }, part.diagram.graph.title)
+              }}
+            >
+              Sửa phiên bản này
+            </button>
           )}
           {part.action && conversationId && (
             <ActionPreview key={part.action.operation_id} initial={part.action} conversationId={conversationId} messageId={messageId} />
@@ -64,7 +89,7 @@ function AnswerParts({ parts, sources, onCitationClick, messageId, conversationI
 }
 
 /** A question (bordered, right) or an answer (plain text) with its hover action. */
-export const MessageRow = memo(({ message, isLoading, answerPending = false, copied, onCitationClick, onCopy, onEdit }: MessageRowProps) => {
+export const MessageRow = memo(({ message, isLoading, answerPending = false, copied, onCitationClick, onCopy, onEdit, onSelectDiagram }: MessageRowProps) => {
   if (message.role === 'user') {
     return (
       <div
@@ -100,7 +125,9 @@ export const MessageRow = memo(({ message, isLoading, answerPending = false, cop
         </div>
       )}
       {message.parts ? (
-        <AnswerParts parts={message.parts} sources={message.sources} onCitationClick={onCitationClick} conversationId={message.savedConversationId} messageId={message.id} />
+        <AnswerParts parts={message.parts} sources={message.sources} onCitationClick={onCitationClick} conversationId={message.savedConversationId} messageId={message.id} onSelectDiagram={onSelectDiagram} />
+      ) : message.streamingState === 'stopped' ? (
+        <PlainAnswer text={message.content || ''} />
       ) : (message.content || !message.isStreaming) && (
         <StreamingText
           content={message.content || ''}

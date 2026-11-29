@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import secrets
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -44,6 +44,8 @@ class TurnPolicy:
     system_prompt: str = ""
     question: str | None = None
     after_tool: str = ""
+    context_data: str = ""
+    next_step: Callable[[list[dict]], tuple[str | None, str]] | None = None
 
 
 @dataclass
@@ -106,6 +108,18 @@ def check_endpoint(settings: Settings | RelaySettings) -> None:
         )
 
 
+def _normalize_context_message(message: dict) -> dict:
+    if message["role"] != "tool" or not isinstance(message.get("content"), str):
+        return message
+    try:
+        data = json.loads(message["content"])
+    except ValueError:
+        return message
+    if not isinstance(data, dict) or "context" not in data:
+        return message
+    return {**message, "content": json.dumps(data, ensure_ascii=False, separators=(",", ":"))}
+
+
 def prepare_request(
     body: dict,
     settings: Settings | RelaySettings,
@@ -123,9 +137,26 @@ def prepare_request(
     step = trace.reserve_call(policy.max_steps)
     if step is None:
         raise ValueError(trace.failure)
-    if step == 1 and policy.first_tool is not None:
-        body["tool_choice"] = {"type": "function", "function": {"name": policy.first_tool}}
-    elif policy.first_tool is None and names:
+    transcript = [m for m in body["messages"] if m["role"] in {"assistant", "tool"}]
+    if policy.next_step is not None:
+        transcript = [_normalize_context_message(m) for m in transcript]
+    requested_tool = policy.first_tool if step == 1 else None
+    guidance = policy.after_tool
+    if step > 1 and policy.next_step is not None:
+        candidate, instruction = policy.next_step(transcript)
+        if candidate:
+            requested_tool = f"mcp__kira__{candidate}"
+        if instruction:
+            guidance += "\n" + instruction
+    if requested_tool in names and policy.next_step is not None:
+        # The local Gemma template follows required choice more reliably with one offered tool.
+        body["tools"] = [
+            tool for tool in body["tools"] if tool["function"]["name"] == requested_tool
+        ]
+        body["tool_choice"] = "required"
+    elif requested_tool in names:
+        body["tool_choice"] = {"type": "function", "function": {"name": requested_tool}}
+    elif names:
         body["tool_choice"] = "auto"
     if policy.question is not None:
         # sdk-minimal appends coding-session reminders (cwd, filesystem policy) as user
@@ -133,13 +164,23 @@ def prepare_request(
         body["messages"] = [
             {"role": "system", "content": policy.system_prompt},
             *policy.history,
+            *(
+                [
+                    {
+                        "role": "user",
+                        "content": "Dữ liệu tham chiếu của lượt (JSON): " + policy.context_data,
+                    }
+                ]
+                if policy.context_data
+                else []
+            ),
             {"role": "user", "content": policy.question},
-            *(m for m in body["messages"] if m["role"] in {"assistant", "tool"}),
+            *transcript,
         ]
-        if body["messages"][-1]["role"] == "tool" and policy.after_tool:
+        if body["messages"][-1]["role"] == "tool" and guidance:
             # Some local models emit only EOS when a compact tool receipt ends the
             # conversation. Explicitly request the next decision after that receipt.
-            body["messages"].append({"role": "user", "content": policy.after_tool})
+            body["messages"].append({"role": "user", "content": guidance})
     body.pop("max_completion_tokens", None)
     body.update(
         temperature=0.2,

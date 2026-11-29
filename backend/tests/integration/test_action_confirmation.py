@@ -271,3 +271,99 @@ async def test_original_request_reconciles_after_a_racing_confirmation_loses_its
     assert chat.provider.events == ["reconcile", "execute", "reconcile"]
     assert len(chat.provider.calls) == 1
     assert await chat.states(cid) == ["confirmed"]
+
+
+async def test_diagram_replay_and_concurrent_children_keep_exact_saved_parent(chat, monkeypatch):
+    from kira.agent.plugins import diagrams
+    from kira.agent.registry import Services
+
+    graph = {
+        "title": "Làm bánh",
+        "nodes": [
+            {"id": "bake", "kind": "step", "label": "Nướng bánh"},
+            {"id": "decorate", "kind": "step", "label": "Trang trí bánh"},
+        ],
+        "edges": [{"from": "bake", "to": "decorate"}],
+    }
+    calls = []
+
+    class DiagramModel:
+        async def run(self, question, history, specs, call, *, context_data=""):
+            calls.append(question)
+            arguments = graph
+            if context_data:
+                target = json.loads(context_data)["selected_parent"]
+                receipt = await call(diagrams.GET, target)
+                assert receipt["context"]["graph"]["edges"][0]["from"] == "bake"
+                arguments = graph | {
+                    "nodes": [
+                        graph["nodes"][0],
+                        {"id": "cool", "kind": "step", "label": question},
+                        graph["nodes"][1],
+                    ],
+                    "edges": [
+                        {"from": "bake", "to": "cool"},
+                        {"from": "cool", "to": "decorate"},
+                    ],
+                    "basis": {"kind": "revision", "parent_version_id": target["version_id"]},
+                }
+            assert (await call(diagrams.CREATE, arguments))["status"] == "success"
+            return ""
+
+    monkeypatch.setattr("kira.deps.Runtime", lambda _: DiagramModel())
+    chat.enable(*diagrams.create(Services(settings, None)))
+
+    async def send(body):
+        response = await chat.client.post("/chat/stream", json=body, headers=auth(chat.owner))
+        assert response.status_code == 200, response.text
+        events = {
+            event["type"]: event["data"]
+            for event in (
+                json.loads(line[6:])
+                for line in response.text.splitlines()
+                if line.startswith("data: ")
+            )
+        }
+        assert "done" in events, response.text
+        return events
+
+    initial = {"message": "Vẽ sơ đồ", "client_turn_id": str(uuid4())}
+    left, right = await asyncio.gather(send(initial), send(initial))
+    assert left["done"] == right["done"] and left["parts"] == right["parts"]
+    calls_before_replay = len(calls)
+    assert await send(initial) == {key: value for key, value in left.items() if key != "status"}
+    assert len(calls) == calls_before_replay
+    calls_before_conflict = len(calls)
+    conflict = await chat.client.post(
+        "/chat/stream", json=initial | {"message": "Yêu cầu khác"}, headers=auth(chat.owner)
+    )
+    assert conflict.status_code == 409 and len(calls) == calls_before_conflict
+
+    cid, mid = left["done"]["conversation_id"], left["done"]["message_id"]
+    parent = left["parts"]["parts"][0]["diagram"]["version_id"]
+    base = {"conversation_id": cid, "diagram_parent": {"message_id": mid, "version_id": parent}}
+    children = await asyncio.gather(
+        *(
+            send(base | {"message": label, "client_turn_id": str(uuid4())})
+            for label in ("Chờ nguội", "Làm nguội bánh")
+        )
+    )
+    for child in children:
+        saved = child["parts"]["parts"][0]["diagram"]
+        assert saved["parent_version_id"] == parent and saved["version_id"] != parent
+
+    reopened = await chat.client.get(f"/chat/conversations/{cid}", headers=auth(chat.owner))
+    messages = reopened.json()["messages"]
+    assert len(messages) == 6
+    versions = [
+        item["metadata"]["parts"][0]["diagram"] for item in messages if item["role"] == "assistant"
+    ]
+    assert len({version["version_id"] for version in versions}) == 3
+    assert next(version for version in versions if version["version_id"] == parent)["graph"][
+        "edges"
+    ] == [{"from": "bake", "to": "decorate", "label": None}]
+    assert all("turn_digest" not in item["metadata"] for item in messages)
+    forbidden = await chat.client.post(
+        "/chat/stream", json=base | {"message": "Sửa sơ đồ"}, headers=auth(chat.other)
+    )
+    assert forbidden.status_code == 404

@@ -43,6 +43,7 @@ class AnswerEvent:
 
     kind: Literal["status", "token", "parts", "final"]
     data: dict[str, Any]
+    after_save: bool = False
 
 
 class AnswerQuestion:
@@ -61,12 +62,18 @@ class AnswerQuestion:
         self.max_tokens = max_tokens
 
     async def stream(
-        self, question: str, user_id: UUID, history: list[dict[str, str]]
+        self,
+        question: str,
+        user_id: UUID,
+        history: list[dict[str, str]],
+        *,
+        document_ids: list[UUID] | None = None,
     ) -> AsyncGenerator[AnswerEvent, None]:
         history = [{"role": t["role"], "content": strip_markers(t["content"])} for t in history]
         yield AnswerEvent("status", {"stage": "searching"})
         query = await self._standalone(question, history)
-        hits = await self.search.execute(query, user_id, limit=self.max_sources)
+        scope = {"document_ids": document_ids} if document_ids else {}
+        hits = await self.search.execute(query, user_id, limit=self.max_sources, **scope)
         sources = self._relevant(hits)
         if not sources:
             yield AnswerEvent("token", {"text": NOT_FOUND})

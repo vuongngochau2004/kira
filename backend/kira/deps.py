@@ -5,23 +5,39 @@
 Feature code never constructs providers itself; it receives them from here.
 """
 
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from functools import cache
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kira.agent.diagrams import DiagramReference
+from kira.agent.mcp.client import MCPConnections
 from kira.agent.registry import Registry, Services
 from kira.agent.runtime import Runtime
+from kira.agent.scope import TurnScope
 from kira.agent.service import AgentChat
 from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.auth.security import hash_password, verify_password
 from kira.auth.service import IdentityService
 from kira.chat.answer import AnswerQuestion
+from kira.chat.messages import message_history
+from kira.chat.repository import get_recent_owned_messages
+from kira.chat.turns import DiagramNotFoundError, contains_managed_history, diagram_candidates
 from kira.config import settings
+from kira.db.models import Document
+from kira.db.session import async_session_factory
 from kira.documents.cancel import CancelDocument
 from kira.documents.delete import DeleteDocument
 from kira.documents.ingest import IndexDocument, ParseDocument
 from kira.documents.pages import DocumentPages
+from kira.documents.reading import (
+    MAX_MODEL_BYTES,
+    ReadUnavailableError,
+    StoredReading,
+    load_stored_model,
+)
 from kira.documents.repository import DocumentRepository
 from kira.documents.upload import UploadDocument
 from kira.providers.embedding import TEIEmbedding
@@ -167,6 +183,13 @@ def answer_service() -> AnswerQuestion:
 
 
 @cache
+def mcp_connections() -> MCPConnections:
+    return MCPConnections(
+        settings.mcp_servers, call_timeout=min(30, settings.agent_turn_timeout_seconds / 2)
+    )
+
+
+@cache
 def agent_registry() -> Registry:
     from importlib.metadata import PackageNotFoundError, version
 
@@ -183,5 +206,53 @@ def agent_registry() -> Registry:
 
 def chat_service(role: str, conversation_id: UUID | None) -> AgentChat:
     return AgentChat(
-        agent_registry(), Runtime(settings), role, conversation_id, settings.agent_max_tool_calls
+        agent_registry(),
+        Runtime(settings),
+        role,
+        conversation_id,
+        settings.agent_max_tool_calls,
+        mcp_connections().plugins,
+    )
+
+
+async def chat_turn_scope(
+    db: AsyncSession,
+    user_id: UUID,
+    conversation_id: UUID | None,
+    document_ids: list[UUID],
+    selected_parent: DiagramReference | None,
+    *,
+    sessions: Callable[[], AbstractAsyncContextManager[AsyncSession]] = async_session_factory,
+) -> TurnScope:
+    selected = await document_repository(db).get_owned_read_sources(user_id, document_ids)
+    if set(selected) != set(document_ids):
+        raise ReadUnavailableError("Không thể đọc tài liệu đã chọn.")
+    if selected_parent and not conversation_id:
+        raise DiagramNotFoundError
+    parents, more, messages = {}, False, []
+    if conversation_id:
+        parents, more = await diagram_candidates(db, user_id, conversation_id, selected_parent)
+        messages = await get_recent_owned_messages(conversation_id, user_id, db)
+
+    async def lookup(ids: list[UUID]) -> dict[UUID, Document]:
+        async with sessions() as session:
+            return await document_repository(session).get_owned_read_sources(user_id, ids)
+
+    async def load(document: Document) -> StoredReading:
+        return await load_stored_model(get_storage(), document, max_bytes=MAX_MODEL_BYTES)
+
+    async def find(query: str) -> list[UUID]:
+        hits = await search_service().execute(query, user_id, limit=12)
+        return list(dict.fromkeys(UUID(hit.document_id) for hit in hits if hit.document_id))[:5]
+
+    return TurnScope(
+        selected,
+        lookup,
+        load,
+        find,
+        parents,
+        selected_parent,
+        private_history=contains_managed_history(messages),
+        more_parents=more,
+        history=message_history(messages),
     )

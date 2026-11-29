@@ -8,8 +8,8 @@ from uuid import UUID
 import pymupdf
 
 from kira.db.models import Document
-from kira.documents.ingest import model_key
 from kira.documents.ingestion.model import DocumentModel
+from kira.documents.reading import load_stored_model
 from kira.documents.repository import DocumentRepository
 from kira.documents.schemas import (
     DocumentNotFoundError,
@@ -50,10 +50,9 @@ class DocumentPages:
         if document.parser_version is None:
             raise PageNotAvailableError("document has not been parsed")
         try:
-            raw = await self.storage.download(model_key(document.storage_path))
+            return (await load_stored_model(self.storage, document)).model
         except FileNotFoundError as exc:
             raise PageNotAvailableError("stored document model is unavailable") from exc
-        return DocumentModel.from_json(raw)
 
     async def list(self, document_id: UUID, user_id: UUID) -> list[dict]:
         """Every page with how its text was read (OCR, confidence, error); empty before parsing."""

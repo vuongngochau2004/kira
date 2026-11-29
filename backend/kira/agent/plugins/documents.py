@@ -1,7 +1,12 @@
-from pydantic import BaseModel, ConfigDict, Field
+from uuid import UUID
 
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from kira.agent.mcp.builtin import bind_builtin
 from kira.agent.registry import Plugin, Services
 from kira.agent.schemas import Part, TurnContext
+from kira.chat.answer import AnswerQuestion
+from kira.documents.reading import ReadUnavailableError, SourceRange
 
 
 class DocumentQuestion(BaseModel):
@@ -11,10 +16,31 @@ class DocumentQuestion(BaseModel):
     )
 
 
-def create(services: Services) -> Plugin:
+def create_workflow(answers: AnswerQuestion) -> Plugin:
     async def answer(args: DocumentQuestion, context: TurnContext) -> Part:
-        async for event in services.answer.stream(args.query, context.user_id, context.history):
+        scope = context.scope
+        selected = scope.selected_documents if scope is not None else {}
+        if (
+            scope
+            and selected
+            and set(await scope.lookup_documents(list(selected))) != set(selected)
+        ):
+            raise ReadUnavailableError("Không thể đọc tài liệu đã chọn.")
+        events = (
+            answers.stream(
+                args.query, context.user_id, context.history, document_ids=list(selected)
+            )
+            if selected
+            else answers.stream(args.query, context.user_id, context.history)
+        )
+        async for event in events:
             if event.kind == "final":
+                if (
+                    scope
+                    and selected
+                    and set(await scope.lookup_documents(list(selected))) != set(selected)
+                ):
+                    raise ReadUnavailableError("Không thể đọc tài liệu đã chọn.")
                 data = event.data
                 return Part(
                     plugin="documents",
@@ -42,3 +68,76 @@ def create(services: Services) -> Plugin:
         answer,
         label="Tra cứu tài liệu",
     )
+
+
+def create(services: Services) -> Plugin:
+    return bind_builtin("documents", create_workflow(services.answer))
+
+
+class ReadArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document_id: UUID | None = None
+    range: SourceRange | None = None
+    cursor: UUID | None = None
+
+    @model_validator(mode="after")
+    def cursor_is_standalone(self) -> "ReadArguments":
+        if self.cursor and (self.document_id or self.range):
+            raise ValueError("Use only the continuation cursor on the next read")
+        return self
+
+
+async def read_document(args: ReadArguments, context: TurnContext) -> Part:
+    if context.scope is None:
+        raise PermissionError("No document scope")
+    return Part(
+        plugin="documents__read_document",
+        text="Đã đọc một phần nội dung theo thứ tự.",
+        context_data=await context.scope.read(args.document_id, args.range, args.cursor),
+    )
+
+
+async def find_documents(args: DocumentQuestion, context: TurnContext) -> Part:
+    if context.scope is None:
+        raise PermissionError("No document scope")
+    result = await context.scope.discover(args.query)
+    return Part(
+        plugin="documents__find_documents",
+        status="success" if result["documents"] else "missing",
+        text="Đã kiểm tra các tài liệu phù hợp trong thư viện.",
+        context_data=result,
+    )
+
+
+def create_all(services: Services) -> tuple[Plugin, ...]:
+    entries = (
+        create_workflow(services.answer),
+        Plugin(
+            "documents__read_document",
+            (
+                "Đọc tài liệu được chọn hoặc tìm thấy theo thứ tự. Mặc định đọc toàn tài liệu. "
+                "Dùng cursor để đọc tiếp cho tới khi có read_ref hoặc có thiếu trang. "
+                "Dùng range với unit page (PDF) hoặc block (DOCX/TXT/MD) cho phạm vi rõ ràng. "
+                "Nếu nhiều tệp có thể là nguồn và yêu cầu chưa xác định được tệp, hãy hỏi."
+            ),
+            ReadArguments,
+            read_document,
+            label="Đọc tài liệu",
+            native_name="read_document",
+            context_kind="document",
+        ),
+        Plugin(
+            "documents__find_documents",
+            (
+                "Tìm tệp trong thư viện khi cần vẽ quy trình từ tài liệu chưa được chọn. "
+                "Sau khi xác định đúng tệp, gọi công cụ đọc theo thứ tự. "
+                "Nếu nhiều phiên bản hợp lý có thể đổi nội dung, hỏi người dùng chọn phiên bản."
+            ),
+            DocumentQuestion,
+            find_documents,
+            label="Tìm tài liệu",
+            native_name="find_documents",
+            context_kind="document",
+        ),
+    )
+    return tuple(bind_builtin("documents", tool, siblings=entries) for tool in entries)

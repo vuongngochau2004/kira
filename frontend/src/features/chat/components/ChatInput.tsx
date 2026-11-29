@@ -14,11 +14,13 @@ interface ChatInputProps {
   onStop?: () => void
   autoFocus?: boolean
   placeholder?: string
+  controls?: React.ReactNode
+  uploadPending?: boolean
 }
 
 /** The question box: Enter sends, Shift+Enter breaks the line; while answering the button stops it. */
 export const ChatInput = forwardRef<HTMLTextAreaElement, ChatInputProps>(
-  ({ value, onChange, onSubmit, isLoading, onStop, autoFocus = false, placeholder = 'Nhập câu hỏi…' }, ref) => {
+  ({ value, onChange, onSubmit, isLoading, onStop, autoFocus = false, placeholder = 'Nhập câu hỏi…', controls, uploadPending = false }, ref) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null)
     useImperativeHandle(ref, () => textareaRef.current as HTMLTextAreaElement)
 
@@ -56,11 +58,12 @@ export const ChatInput = forwardRef<HTMLTextAreaElement, ChatInputProps>(
           disabled={isLoading}
           className="min-h-6 resize-none bg-transparent text-[15px] leading-6 outline-none placeholder:text-muted-foreground disabled:opacity-60"
         />
-        <div className="flex justify-end">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">{controls}</div>
           <button
             type={isLoading ? 'button' : 'submit'}
             onClick={isLoading ? onStop : undefined}
-            disabled={!isLoading && !value.trim()}
+            disabled={!isLoading && (uploadPending || !value.trim())}
             aria-label={label}
             title={label}
             className={cn(

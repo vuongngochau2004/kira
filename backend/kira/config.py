@@ -2,10 +2,12 @@
 
 import urllib.parse
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from kira.agent.mcp.config import RemoteServer
 from kira.core.egress import external_services
 
 # Repository root (backend/kira/config.py -> repo). The .env file lives here.
@@ -45,6 +47,13 @@ class Settings(BaseSettings):
 
     # ----- Chat capabilities -----
     agent_plugins: str = "kira.agent.plugins.documents"
+    mcp_servers: dict[Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{1,64}$")], RemoteServer] = (
+        Field(
+            default_factory=dict,
+            max_length=32,
+            validation_alias=AliasChoices("MCP_SERVERS", "mcpServers", "mcp_servers"),
+        )
+    )
     agent_turn_timeout_seconds: int = Field(default=180, ge=1, le=600)
     agent_max_steps: int = Field(default=8, ge=1, le=32)
     agent_max_tool_calls: int = Field(default=8, ge=1, le=32)
@@ -142,6 +151,7 @@ class Settings(BaseSettings):
         if self.app_env != "production":
             return self
         services = {
+            **{f"MCP_{name}": server.url for name, server in self.mcp_servers.items()},
             "POSTGRES_HOST": self.postgres_host,
             "QDRANT_HOST": self.qdrant_host,
             "MINIO_ENDPOINT": self.minio_endpoint,
