@@ -78,11 +78,11 @@
 <body>
   <div class="frame">
     <h1>KIRA system architecture</h1>
-    <p class="caption">Uploads become a per-user search index. Every chat turn enters the agent, which can invoke document Q&amp;A using that index. Operators can also compare two selected PDFs from the command line.</p>
+    <p class="caption">Uploads become a per-user search index. Every chat turn enters the agent, which can invoke document Q&amp;A using that index.</p>
     <div class="diagram-container" tabindex="0" aria-label="Runtime paths">
-      <svg class="overview" viewBox="0 0 1280 544" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="runtime-title runtime-desc">
+      <svg class="overview" viewBox="0 0 1280 400" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="runtime-title runtime-desc">
         <title id="runtime-title">KIRA entry points and execution paths</title>
-        <desc id="runtime-desc">Next.js calls FastAPI. Uploads queue Celery ingestion. Every chat turn uses a Harness worker with authorized tools. A separate CLI compares two indexed PDFs through scoped tools and returns validated JSON.</desc>
+        <desc id="runtime-desc">Next.js calls FastAPI. Uploads queue Celery ingestion. Every chat turn uses a Harness worker with authorized tools.</desc>
         <defs><marker id="runtime-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#4f5d75"/></marker></defs>
         <text class="label" x="16" y="36">ENTRY POINT</text>
         <text class="label" x="288" y="36">REQUEST CONTEXT</text>
@@ -95,9 +95,6 @@
         <path class="edge" d="M864 100 H944"/>
         <path class="edge" d="M864 220 H944"/>
         <path class="edge" d="M864 340 H944" stroke-dasharray="5 4"/>
-        <path class="edge" d="M224 476 H288"/>
-        <path class="edge" d="M512 476 H592"/>
-        <path class="edge" d="M864 476 H944"/>
         <g>
           <rect class="node" x="16" y="180" width="208" height="80" rx="8"/>
           <text class="name" x="32" y="214">Next.js web UI</text>
@@ -138,31 +135,10 @@
           <text class="name" x="960" y="334">Workflow results</text>
           <text class="sub" x="960" y="358">Document Q&amp;A · optional weather lookup</text>
         </g>
-        <g>
-          <rect class="node" x="16" y="436" width="208" height="80" rx="8"/>
-          <text class="name" x="32" y="470">Comparison CLI</text>
-          <text class="sub" x="32" y="494">Operator invocation</text>
-        </g>
-        <g>
-          <rect class="node" x="288" y="436" width="224" height="80" rx="8"/>
-          <text class="name" x="304" y="470">Selected PDF pair</text>
-          <text class="sub" x="304" y="494">Same owner · both indexed</text>
-        </g>
-        <g>
-          <rect class="node" x="592" y="436" width="272" height="80" rx="8"/>
-          <text class="name" x="608" y="470">Comparison Harness</text>
-          <text class="sub" x="608" y="494">MCP tools search and read each PDF</text>
-        </g>
-        <g>
-          <rect class="node" x="944" y="436" width="320" height="80" rx="8"/>
-          <text class="name" x="960" y="470">Validated findings · JSON</text>
-          <text class="sub" x="960" y="494">Source references checked against a local ledger</text>
-        </g>
         <text class="sub" x="304" y="212">Documents and search</text>
         <text class="sub" x="304" y="236">Chat stream over SSE</text>
         <text class="sub" x="304" y="312">AgentChat coordinates</text>
         <text class="sub" x="304" y="336">every chat turn</text>
-        <line x1="16" y1="408" x2="1264" y2="408" stroke="#bfc0c0"/>
       </svg>
     </div>
     <h2>Document services and storage</h2>

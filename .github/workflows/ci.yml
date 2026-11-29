@@ -73,7 +73,7 @@ jobs:
           APP_ENV: test
           JWT_SECRET_KEY: ci-test-secret-key-32-characters-minimum
         run: |
-          pytest -q tests/integration/test_agent_harness.py tests/integration/test_comparison_harness.py tests/integration/test_mcp_chat_harness.py
+          pytest -q tests/integration/test_agent_harness.py tests/integration/test_mcp_chat_harness.py
 
       - name: Verify Harness in the shared API and worker image
         run: |

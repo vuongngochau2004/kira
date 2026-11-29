@@ -97,8 +97,7 @@ task names are unchanged.
 | `kira.agent.plugins.weather` | `kira.capabilities.weather.plugin` |
 | `kira.agent.plugins.diagrams` | `kira.capabilities.diagrams.plugin` |
 
-The command-line modules moved as well: `python -m kira.capabilities.knowledge.documents.cli reindex`,
-`python -m kira.capabilities.knowledge.comparison.cli` and
+The command-line modules moved as well: `python -m kira.capabilities.knowledge.documents.cli reindex` and
 `python -m kira.evaluation.assistant.agent_routing`.
 
 ## Register an MCP server
