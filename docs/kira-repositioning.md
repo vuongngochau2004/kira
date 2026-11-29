@@ -48,7 +48,8 @@ và đó lại là phần yếu nhất: tài liệu bị dàn phẳng thành tex
 
 ### 1.4 Ngoài phạm vi (non-goals)
 
-- Kho văn bản pháp luật quốc gia, hiệu lực theo thời gian, knowledge graph pháp lý.
+- Hiệu lực theo thời gian, knowledge graph pháp lý. (Kho văn bản pháp luật dùng chung, nạp từ vbpl.vn, đã được
+  đưa lại vào phạm vi từ 2026-11-29: xem `legal-corpus.md`.)
 - Soạn văn bản hành chính (Nghị định 30).
 - Multi-tenant SaaS, billing, quota.
 - Swarm "multi-agent" tự lập kế hoạch.
