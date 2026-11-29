@@ -3,11 +3,9 @@
 import asyncio
 import hashlib
 from dataclasses import dataclass
-from typing import Literal
-from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-
+from kira.agent.errors import ContextUnavailableError
+from kira.agent.sources import SourceRange
 from kira.constants import DocumentStatus
 from kira.db.models import Document
 from kira.documents.ingest import model_key
@@ -17,28 +15,7 @@ from kira.providers.storage import MinioStorage
 MAX_MODEL_BYTES = 16 * 1024 * 1024
 
 
-class SourceRange(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    unit: Literal["page", "block"]
-    start: int = Field(ge=1)
-    end: int = Field(ge=1)
-
-    @model_validator(mode="after")
-    def valid_range(self) -> "SourceRange":
-        if self.end < self.start:
-            raise ValueError("range end precedes start")
-        return self
-
-
-class DiagramSource(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    document_id: UUID
-    filename: str = Field(max_length=255)
-    snapshot: str = Field(pattern=r"^[a-f0-9]{64}$")
-    range: SourceRange
-
-
-class ReadUnavailableError(ValueError):
+class ReadUnavailableError(ContextUnavailableError):
     """A safe message for the owner about the current reading state."""
 
 

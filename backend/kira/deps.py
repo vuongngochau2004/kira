@@ -14,7 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from kira.agent.diagrams import DiagramReference
 from kira.agent.mcp.client import MCPConnections
-from kira.agent.registry import Registry, Services
+from kira.agent.plugins.services import Services
+from kira.agent.registry import Registry
 from kira.agent.runtime import Runtime
 from kira.agent.scope import TurnScope
 from kira.agent.service import AgentChat

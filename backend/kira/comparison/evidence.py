@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from kira.chat.citations import MARKER
+from kira.agent.citations import MARKER
 from kira.comparison.repository import read_evidence
 
 

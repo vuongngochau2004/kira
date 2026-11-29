@@ -93,6 +93,9 @@ Enforced by `backend/tests/unit/test_architecture.py`:
 4. Interfaces (ABC/Protocol) only where several real implementations exist. None exist today; add the path to
    `INTERFACE_FILES` together with the second implementation. Tests use fakes or monkeypatch.
 5. `tests/unit/<x>/` must match a `kira/<x>/` folder.
+6. The agent core (`kira/agent/` outside `plugins/`) does not import document Q&A (`documents`, `search`,
+   `comparison`, `chat.answer`/`citations`/`prompts`). Shared contracts live in `agent/events.py`,
+   `citations.py` (`[n]` grammar), `errors.py` and `sources.py`; `agent/scope.py` has a named exception.
 
 Also:
 

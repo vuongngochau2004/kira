@@ -7,12 +7,11 @@ from dataclasses import asdict, dataclass
 from uuid import UUID, uuid4
 
 from kira.agent.diagrams import DiagramBasis, DiagramReference, SavedDiagram
+from kira.agent.sources import DiagramSource, SourceRange
 from kira.db.models import Document
 from kira.documents.reading import (
-    DiagramSource,
     OrderedEntry,
     ReadUnavailableError,
-    SourceRange,
     StoredReading,
     ensure_readable,
 )

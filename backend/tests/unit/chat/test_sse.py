@@ -2,8 +2,8 @@ import json
 import uuid
 from typing import Any
 
+from kira.agent.events import AnswerEvent
 from kira.chat import sse
-from kira.chat.answer import AnswerEvent
 
 USER, CONVERSATION, MESSAGE = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 

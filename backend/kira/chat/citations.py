@@ -2,14 +2,8 @@
 
 import re
 
+from kira.agent.citations import MARKER
 from kira.search.schemas import SearchHit
-
-MARKER = re.compile(r"(\s*)\[(\d+(?:\s*,\s*\d+)*)\]")
-
-
-def strip_markers(text: str) -> str:
-    """Remove every citation marker (used for conversation history sent back to the LLM)."""
-    return MARKER.sub("", text).strip()
 
 
 def _citation(number: int, hit: SearchHit) -> dict:

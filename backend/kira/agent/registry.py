@@ -11,14 +11,6 @@ from pydantic import BaseModel
 
 from kira.agent.mcp.schema import validate_remote_value
 from kira.agent.schemas import Part, TurnContext
-from kira.chat.answer import AnswerQuestion
-from kira.config import Settings
-
-
-@dataclass(frozen=True)
-class Services:
-    settings: Settings
-    answer: AnswerQuestion
 
 
 @dataclass(frozen=True)
@@ -84,7 +76,7 @@ class Registry:
             self._plugins[plugin.name] = plugin
 
     @classmethod
-    def load(cls, modules: str, services: Services) -> "Registry":
+    def load(cls, modules: str, services: object) -> "Registry":
         plugins = []
         for name in (part.strip() for part in modules.split(",") if part.strip()):
             try:

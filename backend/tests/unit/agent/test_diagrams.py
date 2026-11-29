@@ -44,7 +44,8 @@ async def test_native_diagram_is_admitted_only_after_full_read():
     from uuid import uuid4
 
     from kira.agent.plugins import diagrams, documents
-    from kira.agent.registry import Registry, Services
+    from kira.agent.plugins.services import Services
+    from kira.agent.registry import Registry
     from kira.agent.scope import TurnScope
     from kira.agent.service import AgentChat
     from kira.config import settings

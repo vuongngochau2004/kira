@@ -10,11 +10,12 @@ import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
+from kira.agent.events import AnswerEvent
 from kira.agent.mcp import router
 from kira.auth import rate_limit
 from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.auth.security import create_access_token, create_refresh_token
-from kira.chat.answer import AnswerEvent, AnswerQuestion
+from kira.chat.answer import AnswerQuestion
 from kira.config import settings
 from kira.db.models import User
 from kira.main import create_app
