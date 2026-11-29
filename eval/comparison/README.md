@@ -32,7 +32,7 @@ From `backend/` in that environment, use `jq` to read the verbatim question for 
 cd backend
 for id in c01-approval c02-submission; do
     question=$(jq -er --arg id "$id" '.questions[] | select(.id == $id) | .question' ../eval/comparison/golden.json)
-    python -m kira.comparison.cli --user-id "$USER_ID" --a "$DOC_A" --b "$DOC_B" \
+    python -m kira.capabilities.knowledge.comparison.cli --user-id "$USER_ID" --a "$DOC_A" --b "$DOC_B" \
         --question "$question" > "$RUN_DIR/$id.json" 2> "$RUN_DIR/$id.log" || echo "See $RUN_DIR/$id.log" >&2
 done
 ```
@@ -53,7 +53,7 @@ Review each workflow's answer against the table and exact reference passages. Ma
 From `backend/`, generate the paired report.
 
 ```bash
-python -m kira.evaluation.comparison --golden ../eval/comparison/golden.json \
+python -m kira.evaluation.knowledge.comparison --golden ../eval/comparison/golden.json \
     --baseline "$RUN_DIR/baseline.json" --comparison-dir "$RUN_DIR" \
     --a "$DOC_A" --b "$DOC_B" --reviews "$RUN_DIR/reviews.json" > "$RUN_DIR/score.json"
 ```

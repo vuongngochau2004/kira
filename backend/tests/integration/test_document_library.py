@@ -8,11 +8,14 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.schema import CreateSchema
 
+from kira.capabilities.knowledge.documents.repository import DocumentRepository
+from kira.capabilities.knowledge.documents.schemas import (
+    DocumentConflictError,
+    DocumentNotFoundError,
+)
 from kira.config import settings
 from kira.db.migrate import _alembic_config
 from kira.db.models import Document
-from kira.documents.repository import DocumentRepository
-from kira.documents.schemas import DocumentConflictError, DocumentNotFoundError
 
 pytestmark = pytest.mark.integration
 

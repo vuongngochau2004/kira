@@ -19,10 +19,10 @@ from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.constants import DocumentStatus
 from kira.db.session import async_session_factory
 from kira.deps import answer_service, chat_service, document_repository, get_llm
-from kira.evaluation.golden import GoldenQuestion, GoldenSetError, load_golden
-from kira.evaluation.judge import AnswerJudge
-from kira.evaluation.report import render, summarize
-from kira.evaluation.runner import EvalRunner
+from kira.evaluation.knowledge.golden import GoldenQuestion, GoldenSetError, load_golden
+from kira.evaluation.knowledge.judge import AnswerJudge
+from kira.evaluation.knowledge.report import render, summarize
+from kira.evaluation.knowledge.runner import EvalRunner
 
 
 async def _user_files(email: str) -> tuple[UUID, set[str]] | None:

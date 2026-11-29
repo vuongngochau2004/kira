@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from kira.agent.runtime import BACKEND, Runtime, ToolHost
+from kira.assistant.runtime import BACKEND, Runtime, ToolHost
 from kira.providers.harness_transport import RelaySettings
 
 pytestmark = pytest.mark.integration

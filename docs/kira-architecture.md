@@ -86,9 +86,9 @@ each page. If OCR raises an error, KIRA records it and falls back to the page's 
 text is available. Positioned OCR results are converted from image pixels to PDF coordinates. DOCX, TXT, and
 Markdown produce structured blocks without PDF page locations. If the parsed document has no readable text,
 the worker marks it failed before scheduling indexing.
-See [ingestion orchestration](../backend/kira/documents/ingest.py),
-[PDF parsing](../backend/kira/documents/ingestion/pdf.py), and
-[DOCX and text parsing](../backend/kira/documents/ingestion/office.py).
+See [ingestion orchestration](../backend/kira/capabilities/knowledge/documents/ingest.py),
+[PDF parsing](../backend/kira/capabilities/knowledge/documents/ingestion/pdf.py), and
+[DOCX and text parsing](../backend/kira/capabilities/knowledge/documents/ingestion/office.py).
 
 ## Chunking and indexing
 
@@ -114,8 +114,8 @@ flowchart LR
 Each point is keyed by a stable ID derived from the document ID and chunk index. Its payload includes
 `user_id`, `document_id`, filename, section and chunk indexes, heading path, text, `page_start`, `page_end`,
 and `boxes`. The dense vector dimension must match `TEI_EMBEDDING_DIM` (default 1024). See the
-[chunker](../backend/kira/documents/ingestion/chunk.py),
-[index writer](../backend/kira/documents/ingest.py), and
+[chunker](../backend/kira/capabilities/knowledge/documents/ingestion/chunk.py),
+[index writer](../backend/kira/capabilities/knowledge/documents/ingest.py), and
 [Qdrant provider](../backend/kira/providers/vector_store.py).
 
 ## Retrieval, answer streaming, and citations
@@ -191,7 +191,7 @@ question and up to `ANSWER_MAX_SOURCES` hits (default 6). Hits scored by the rer
 `ANSWER_MIN_SCORE` (default `0.15`). When the reranker is unavailable, the answer workflow accepts the
 fused hits without applying that threshold. If no source qualifies, it returns a fixed response without
 an answer-generation call. Thinking is disabled by default in LLM requests.
-See [retrieval](../backend/kira/search/service.py) and the [answer workflow](../backend/kira/chat/answer.py).
+See [retrieval](../backend/kira/capabilities/knowledge/search/service.py) and the [answer workflow](../backend/kira/capabilities/knowledge/answer.py).
 
 After generation, KIRA removes out-of-range `[n]` markers and builds citation records from the retrieved
 chunks they reference. The marker check verifies source references. Evidence quality is measured in the golden
@@ -202,8 +202,8 @@ The UI links markers to their citation records. For a PDF preview, FastAPI check
 file, and renders the requested 1-based page. The UI scales each bounding box from PDF points using the same
 `zoom` as the image. A citation can identify a PDF page even when no boxes are available. Non-PDF citations
 retain the source text and any heading path.
-See [marker validation](../backend/kira/chat/citations.py), [SSE](../backend/kira/chat/sse.py), and
-[page rendering](../backend/kira/documents/pages.py).
+See [marker validation](../backend/kira/capabilities/knowledge/citations.py), [SSE](../backend/kira/assistant/conversations/sse.py), and
+[page rendering](../backend/kira/capabilities/knowledge/documents/pages.py).
 
 ## Data boundaries and operations
 
@@ -269,11 +269,11 @@ flowchart LR
 
 ## Two-PDF comparison CLI
 
-An operator runs `python -m kira.comparison.cli` with a user ID, two distinct document IDs and a question.
+An operator runs `python -m kira.capabilities.knowledge.comparison.cli` with a user ID, two distinct document IDs and a question.
 The CLI starts a Harness worker and a read-only MCP server scoped to the pair. Each tool verifies that
 the selected PDF belongs to the supplied user and has finished indexing. Search is restricted to one
 document at a time. Reading a page from its stored model records numbered excerpts in a temporary SQLite
 evidence ledger. The CLI validates the model's source references against that ledger before returning
 findings, citations and execution details as JSON.
-See the [CLI](../backend/kira/comparison/cli.py), [tools](../backend/kira/comparison/tools.py) and
+See the [CLI](../backend/kira/capabilities/knowledge/comparison/cli.py), [tools](../backend/kira/capabilities/knowledge/comparison/tools.py) and
 [comparison evaluation](../eval/comparison/README.md).

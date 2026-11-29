@@ -5,9 +5,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from loguru import logger
 
-from kira.agent.mcp.router import create_builtin_router
+from kira.assistant.conversations.router import router as chat_router
+from kira.assistant.mcp.router import create_builtin_router
 from kira.auth.router import router as auth_router
-from kira.chat.router import router as chat_router
+from kira.capabilities.knowledge.documents.router import router as documents_router
+from kira.capabilities.knowledge.search.router import router as search_router
 from kira.config import settings
 from kira.core.cors import setup_cors
 from kira.core.errors import setup_exception_handlers
@@ -15,8 +17,6 @@ from kira.core.health import log_startup_service_health
 from kira.core.logger import setup_logging
 from kira.db.session import close_db, init_db
 from kira.deps import agent_registry, mcp_connections
-from kira.documents.router import router as documents_router
-from kira.search.router import router as search_router
 
 
 @asynccontextmanager

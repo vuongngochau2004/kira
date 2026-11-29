@@ -6,7 +6,7 @@ from threading import Thread
 
 import pytest
 
-from kira.agent.worker import AFTER_TOOL
+from kira.assistant.worker import AFTER_TOOL
 from kira.config import settings
 
 

@@ -13,10 +13,10 @@ From the repository root, use the backend environment described in the
 
 ```sh
 cd backend
-uv run python -m kira.evaluation.agent_routing --split dev --out ../reports/agent/dev.json
-uv run python -m kira.evaluation.agent_routing --split heldout --out ../reports/agent/heldout.json
-uv run python -m kira.evaluation.agent_routing --split degraded --out ../reports/agent/degraded.json
-uv run python -m kira.evaluation.agent_routing --split validation --out ../reports/agent/validation.json
+uv run python -m kira.evaluation.assistant.agent_routing --split dev --out ../reports/agent/dev.json
+uv run python -m kira.evaluation.assistant.agent_routing --split heldout --out ../reports/agent/heldout.json
+uv run python -m kira.evaluation.assistant.agent_routing --split degraded --out ../reports/agent/degraded.json
+uv run python -m kira.evaluation.assistant.agent_routing --split validation --out ../reports/agent/validation.json
 ```
 
 Freeze the candidate prompt and tool descriptions before running the held-out split. Report
@@ -33,7 +33,7 @@ through chat service wiring. Both calls read the configured services.
 ```sh
 mkdir -p reports/agent
 make eval-docs EVAL_USER="$EVAL_USER" EVAL_ARGS="--golden ../eval/comparison/golden.json --no-judge --out ../reports/agent/rag-baseline.json"
-AGENT_PLUGINS=kira.agent.plugins.documents make eval-docs EVAL_USER="$EVAL_USER" EVAL_ARGS="--chat --golden ../eval/comparison/golden.json --no-judge --out ../reports/agent/document-pilot.json"
+AGENT_PLUGINS=kira.capabilities.knowledge.plugin make eval-docs EVAL_USER="$EVAL_USER" EVAL_ARGS="--chat --golden ../eval/comparison/golden.json --no-judge --out ../reports/agent/document-pilot.json"
 ```
 
 The golden report stores the document workflow's provider usage in `trace`. The candidate

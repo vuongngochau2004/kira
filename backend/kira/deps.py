@@ -12,42 +12,46 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kira.agent.diagrams import DiagramReference
-from kira.agent.mcp.client import MCPConnections
-from kira.agent.plugins.services import Services
-from kira.agent.registry import Registry
-from kira.agent.runtime import Runtime
-from kira.agent.scope import TurnScope
-from kira.agent.service import AgentChat
+from kira.assistant.conversations.messages import message_history
+from kira.assistant.conversations.repository import get_recent_owned_messages
+from kira.assistant.conversations.turns import (
+    DiagramNotFoundError,
+    contains_managed_history,
+    diagram_candidates,
+)
+from kira.assistant.diagrams import DiagramReference
+from kira.assistant.mcp.client import MCPConnections
+from kira.assistant.registry import Registry
+from kira.assistant.runtime import Runtime
+from kira.assistant.scope import TurnScope
+from kira.assistant.service import AgentChat
 from kira.auth.repository import SqlAlchemyUserAccountRepository
 from kira.auth.security import hash_password, verify_password
 from kira.auth.service import IdentityService
-from kira.chat.answer import AnswerQuestion
-from kira.chat.messages import message_history
-from kira.chat.repository import get_recent_owned_messages
-from kira.chat.turns import DiagramNotFoundError, contains_managed_history, diagram_candidates
-from kira.config import settings
-from kira.db.models import Document
-from kira.db.session import async_session_factory
-from kira.documents.cancel import CancelDocument
-from kira.documents.delete import DeleteDocument
-from kira.documents.ingest import IndexDocument, ParseDocument
-from kira.documents.pages import DocumentPages
-from kira.documents.reading import (
+from kira.capabilities.knowledge.answer import AnswerQuestion
+from kira.capabilities.knowledge.documents.cancel import CancelDocument
+from kira.capabilities.knowledge.documents.delete import DeleteDocument
+from kira.capabilities.knowledge.documents.ingest import IndexDocument, ParseDocument
+from kira.capabilities.knowledge.documents.pages import DocumentPages
+from kira.capabilities.knowledge.documents.reading import (
     MAX_MODEL_BYTES,
     ReadUnavailableError,
     StoredReading,
     load_stored_model,
 )
-from kira.documents.repository import DocumentRepository
-from kira.documents.upload import UploadDocument
+from kira.capabilities.knowledge.documents.repository import DocumentRepository
+from kira.capabilities.knowledge.documents.upload import UploadDocument
+from kira.capabilities.knowledge.search.service import SearchDocuments
+from kira.capabilities.services import Services
+from kira.config import settings
+from kira.db.models import Document
+from kira.db.session import async_session_factory
 from kira.providers.embedding import TEIEmbedding
 from kira.providers.llm import LLMClient
 from kira.providers.ocr import PaddleOCR
 from kira.providers.rerank import TEIReranker
 from kira.providers.storage import MinioStorage
 from kira.providers.vector_store import QdrantVectorStore
-from kira.search.service import SearchDocuments
 from kira.worker import CeleryTaskQueue
 
 # ---------------------------------------------------------------------------

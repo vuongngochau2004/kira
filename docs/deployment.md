@@ -58,7 +58,7 @@ and Celery image includes the SDK, MCP and timezone data. The documents plugin i
 default. To also offer weather lookups, configure the installed workflows in the deployment:
 
 ```dotenv
-AGENT_PLUGINS=kira.agent.plugins.documents,kira.agent.plugins.weather
+AGENT_PLUGINS=kira.capabilities.knowledge.plugin,kira.capabilities.weather.plugin
 ```
 
 - The document plugin calls the existing authenticated retrieval and answer workflow. The same chat
@@ -83,6 +83,23 @@ AGENT_PLUGINS=kira.agent.plugins.documents,kira.agent.plugins.weather
 - Roll back by deploying the previous application image and its matching configuration. Verify
   that conversations saved by the candidate reopen with their citations. Pilot measurements and
   reproduction commands are in the [agent evaluation](../eval/agent/README.md).
+
+### Upgrading: AGENT_PLUGINS module paths
+
+The packaged plugins moved out of the assistant core. A deployment that sets `AGENT_PLUGINS` must
+switch to the new module paths before it starts the new image. With an old path, the API stops at
+startup with `Cannot initialize agent plugin <name>`. Tool names, saved conversations and Celery
+task names are unchanged.
+
+| Before | After |
+|---|---|
+| `kira.agent.plugins.documents` | `kira.capabilities.knowledge.plugin` |
+| `kira.agent.plugins.weather` | `kira.capabilities.weather.plugin` |
+| `kira.agent.plugins.diagrams` | `kira.capabilities.diagrams.plugin` |
+
+The command-line modules moved as well: `python -m kira.capabilities.knowledge.documents.cli reindex`,
+`python -m kira.capabilities.knowledge.comparison.cli` and
+`python -m kira.evaluation.assistant.agent_routing`.
 
 ## Register an MCP server
 
@@ -141,7 +158,7 @@ require explicit host support.
 Enable the packaged diagrams tool alongside document Q&A in the chat deployment.
 
 ```dotenv
-AGENT_PLUGINS=kira.agent.plugins.documents,kira.agent.plugins.diagrams
+AGENT_PLUGINS=kira.capabilities.knowledge.plugin,kira.capabilities.diagrams.plugin
 ```
 
 The web client renders process graphs locally using Mermaid. Build the frontend with Node.js 22.12 or later, as in the Docker image and frontend CI. A saved diagram remains readable after the plugin is disabled. The preview and tool errors retain a text fallback. The new graph and ordered reading operations are internal to chat.
@@ -204,7 +221,7 @@ Timeouts, 429 and 5xx are retried `OCR_MAX_RETRIES` times.
 
 - **Reprocess**: the documents page has "Xử lý lại" (parse and index again). After changing chunking or the
   embedding model, re-run only the index stage for every document:
-  `docker exec kira-simple-api python -m kira.documents.cli reindex` (add `--recreate` after a Qdrant layout
+  `docker exec kira-simple-api python -m kira.capabilities.knowledge.documents.cli reindex` (add `--recreate` after a Qdrant layout
   change).
 - **Backups**: PostgreSQL (`pg_dump`) and the MinIO bucket hold everything. Qdrant can be rebuilt from them with
   `reindex --recreate`, since every document's parsed model is stored in MinIO.
