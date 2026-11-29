@@ -10,8 +10,8 @@ import pytest
 from pydantic import ValidationError
 
 from kira.assistant.mcp.client import MCPConnections
-from kira.assistant.mcp.config import RemoteServer
 from kira.assistant.schemas import TurnContext
+from kira.config import RemoteServer
 
 
 def context(role):

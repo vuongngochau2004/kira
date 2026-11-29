@@ -69,7 +69,7 @@ kira/
     conversations/ router (conversation CRUD + stream), sse.py, messages.py (persistence), repository,
                    history, turns
     mcp/           builtin.py (in-process servers), router.py (HTTP endpoints), client.py (outbound
-                   connections and tool discovery), config.py and schema.py (registration and validation)
+                   connections and tool discovery), schema.py (bounded JSON Schema validation)
   capabilities/    one package per capability; services.py is what every plugin factory receives
     knowledge/     document Q&A: plugin.py, answer.py (AnswerQuestion), citations.py (marker check), prompts.py,
                    text.py (Vietnamese text normalisation for ingestion and search)
@@ -112,7 +112,9 @@ Enforced by `backend/tests/unit/test_architecture.py`:
    lists what `/mcp/*` serves). A capability declares its behaviour on its `Plugin` (`context_kind`,
    `private_results`, `route`) and its in-process MCP server as a `BuiltinServer`.
 7. `capabilities/<x>/` does not import another capability (only `capabilities/services.py`).
-8. `kira/core/` imports nothing from `kira` except `kira.config`: no providers, features or wiring.
+8. `kira/core/` imports nothing from `kira` except `kira.config`, and `kira/config.py` imports only `kira.core`:
+   no providers, features or wiring below them. Settings shapes such as `RemoteServer` (`MCP_SERVERS`) live in
+   `config.py`.
 
 Also:
 

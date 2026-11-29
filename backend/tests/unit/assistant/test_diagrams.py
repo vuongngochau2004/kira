@@ -169,7 +169,7 @@ def test_remote_diagram_requires_host_binding_and_uses_literal_fallback():
     from mcp import types
 
     from kira.assistant.mcp.client import _generic_part, _typed_part
-    from kira.assistant.mcp.config import RemoteServer
+    from kira.config import RemoteServer
 
     with pytest.raises(ValidationError):
         RemoteServer.model_validate(
