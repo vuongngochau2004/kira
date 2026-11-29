@@ -9,6 +9,7 @@
 
 import type { CitationBox } from '@/features/chat/stores/sources-store'
 import { readAnswerParts, type AnswerPart } from '@/features/chat/answer-parts'
+import { legalCitation, type LegalCitation } from '@/features/chat/legal-citation'
 
 // ==================== Types ====================
 
@@ -59,6 +60,9 @@ export interface RawCitationItem {
 
 interface NormalizedCitationItem extends SourceChunk {
   id: string
+  /** The cited file's name; `title` is what the reader sees */
+  filename: string
+  legal?: LegalCitation
   chunk_id: string
   number: number
   source: string
@@ -162,11 +166,15 @@ class StreamingStateBuilder {
 export function ensureFlatSources(rawSources: RawCitationItem[] | undefined): NormalizedCitationItem[] | undefined {
   if (!rawSources) return undefined
   return rawSources.map((citation, index) => {
-    const title = citation.filename || citation.title || 'Tài liệu'
+    const legal = legalCitation(citation)
+    const filename = citation.filename || citation.title || 'Tài liệu'
+    const title = legal ? [legal.documentNumber, citation.title].filter(Boolean).join(' ') : filename
     const text = citation.text || citation.content || ''
     const chunkId = citation.chunk_id || citation.id || `chunk-${index}`
     return {
       id: chunkId,
+      filename,
+      ...(legal ? { legal } : {}),
       chunk_id: chunkId,
       number: citation.number ?? index + 1,
       source: title,

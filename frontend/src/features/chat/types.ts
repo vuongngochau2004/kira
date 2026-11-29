@@ -1,10 +1,13 @@
 /** One chat turn as the UI holds it, live or loaded from a saved conversation. */
 import type { SourceChunk, StreamingState } from '@/features/chat/streaming'
 import type { AnswerPart } from '@/features/chat/answer-parts'
+import type { LegalCitation } from '@/features/chat/legal-citation'
 
 /** A cited source; saved and live citations are normalised by `ensureFlatSources`. */
 export interface ChatSource extends SourceChunk {
   title?: string
+  filename?: string
+  legal?: LegalCitation
   source?: string
   snippet?: string
   page_number?: number

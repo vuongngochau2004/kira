@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { LegalCitation } from '@/features/chat/legal-citation'
 
 /** Where a citation sits on a PDF page, in PDF points (origin top-left). */
 export interface CitationBox {
@@ -18,6 +19,9 @@ interface SourceItem {
   headingPath: string[]
   document_id?: string
   boxes: CitationBox[]
+  /** Only a PDF has page images to preview */
+  isPdf: boolean
+  legal?: LegalCitation
 }
 
 /** A citation as the backend or `ensureFlatSources` hands it over. */
@@ -34,6 +38,7 @@ interface RawSourceItem {
   heading_path?: string[]
   document_id?: string
   boxes?: CitationBox[]
+  legal?: LegalCitation
   [key: string]: unknown
 }
 
@@ -67,6 +72,8 @@ function mapSources(rawSources: RawSourceItem[] | null | undefined): SourceItem[
       headingPath: source.heading_path ?? [],
       document_id: source.document_id,
       boxes: source.boxes ?? [],
+      isPdf: /\.pdf$/i.test(String(source.filename || title)),
+      ...(source.legal ? { legal: source.legal } : {}),
     }
   })
 }

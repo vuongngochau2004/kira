@@ -7,6 +7,7 @@ import type { AnswerPart } from '@/features/chat/answer-parts'
 import { ActionPreview } from '@/features/chat/components/ActionPreview'
 import { DiagramPreview } from '@/features/chat/components/DiagramPreview'
 import { StreamingText } from '@/features/chat/components/StreamingText'
+import { LEGAL_DISCLAIMER } from '@/features/chat/legal-citation'
 import type { ChatSource, DiagramParent, Message } from '@/features/chat/types'
 import { cn } from '@/lib/utils'
 
@@ -32,7 +33,7 @@ interface MessageRowProps {
   onSelectDiagram?: (parent: DiagramParent, title: string) => void
 }
 
-const partNames = new Map([['documents', 'Tài liệu'], ['weather', 'Thời tiết'], ['agent', 'Trả lời']])
+const partNames = new Map([['documents', 'Pháp luật'], ['weather', 'Thời tiết'], ['agent', 'Trả lời']])
 const outcomeLabels = {
   missing: 'Thiếu dữ liệu',
   clarification: 'Cần làm rõ',
@@ -136,6 +137,9 @@ export const MessageRow = memo(({ message, isLoading, answerPending = false, cop
           sources={message.sources}
           onCitationClick={onCitationClick}
         />
+      )}
+      {!message.isStreaming && message.sources?.some((source) => source.legal) && (
+        <p className="text-[12px] text-muted-foreground">{LEGAL_DISCLAIMER}</p>
       )}
       {!message.isStreaming && message.content && (
         <IconButton
