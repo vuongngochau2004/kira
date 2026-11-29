@@ -1,8 +1,12 @@
 # KIRA
 
-On-prem document Q&A for Vietnamese internal documents. KIRA ingests scanned and digital PDFs, DOCX, TXT,
-and Markdown files and answers questions with citations. PDF citations can open the exact page and highlight
-the source blocks. Every model runs on the organization's own servers.
+KIRA is a self-hosted Vietnamese AI assistant for everyday work, conversation, and document research.
+Use **+** in the chat composer to upload PDFs, DOCX, TXT, or Markdown files, or to pick files from your
+library. Up to five attached files scope that turn to those files. PDF citations open the source page and
+highlight the relevant passages.
+
+Open **Tài liệu** in the left sidebar to see all your uploads, including files already in folders. Select
+one or more files to organize them into a folder. Open a folder to see just its files.
 
 The rebuild is merged into `main`. See the [system architecture](docs/kira-architecture.md) for the upload,
 indexing, and chat flows. The [rebuild proposal](docs/kira-repositioning.md) records the design decisions and

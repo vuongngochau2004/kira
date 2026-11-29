@@ -173,7 +173,7 @@ The frontend turns `[n]` into a button for the citation with `number == n` (`Str
 Citations carry `boxes` (page + bbox in PDF points); the source panel shows the page image from
 `GET /api/v1/documents/{id}/pages/{n}/image?zoom=` with the boxes highlighted (`sources/CitationPagePreview.tsx`).
 Documents: `GET /{id}/pages` (per-page OCR info), `POST /{id}/process` (parse + index again),
-`POST /{id}/reindex` (index only).
+`POST /{id}/reindex` (index only). Personal folders: `GET`/`POST /folders`, `PATCH /folder` (move files).
 
 ### Harness chat
 

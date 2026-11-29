@@ -12,8 +12,8 @@ const doc = (id: string, status: string, extra: Partial<Document> = {}) => ({
 }) as Document
 
 function setup(documents: Document[]) {
-  const handlers = { onOpen: vi.fn(), onReprocess: vi.fn(), onCancel: vi.fn(), onDelete: vi.fn(), onCancelUpload: vi.fn() }
-  render(<DocumentTable documents={documents} uploads={[]} now={now} {...handlers} />)
+  const handlers = { onOpen: vi.fn(), onReprocess: vi.fn(), onCancel: vi.fn(), onDelete: vi.fn(), onSelect: vi.fn() }
+  render(<DocumentTable documents={documents} selected={[]} now={now} {...handlers} />)
   return handlers
 }
 
@@ -49,7 +49,7 @@ describe('DocumentTable', () => {
     await waitFor(() => expect(handlers.onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'ready' })))
 
     const busy = openMenu('busy.pdf')
-    expect(within(busy).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Dừng xử lý'])
+    expect(within(busy).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Xem', 'Dừng xử lý'])
   })
 
   it('shows page details under the row', async () => {

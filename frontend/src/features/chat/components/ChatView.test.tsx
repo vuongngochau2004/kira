@@ -67,3 +67,29 @@ describe('ChatView sources', () => {
     expect(useSourcesStore.getState().sources).toHaveLength(0)
   })
 })
+
+it('uploads several files from the + menu and sends them as the turn documents', async () => {
+  const { documentsAPI } = await import('@/features/documents/api')
+  const { useAuthStore } = await import('@/features/auth/store')
+  useAuthStore.setState({ user: { id: 'owner', email: 'owner@example.test', role: 'user' } })
+  vi.spyOn(documentsAPI, 'list').mockResolvedValue([])
+  vi.spyOn(documentsAPI, 'upload').mockImplementation(async (file: File) => ({
+    id: file.name + '-id', filename: file.name, file_type: 'pdf', file_size: 8,
+    status: 'processing', created_at: '2026-11-29',
+  }))
+  try {
+    const send = vi.fn()
+    render(<QueryWrapper><ChatView messages={[]} isLoading={false} onSendMessage={send} /></QueryWrapper>)
+    fireEvent.change(screen.getByLabelText('Chọn tệp đính kèm'), {
+      target: { files: [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')] },
+    })
+    await screen.findByRole('button', { name: 'Bỏ chọn b.pdf' })
+    expect(screen.getByRole('button', { name: 'Bỏ chọn a.pdf' })).toBeVisible()
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'So sánh hai tệp' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi câu hỏi' }))
+    expect(send).toHaveBeenCalledWith('So sánh hai tệp', { document_ids: ['a.pdf-id', 'b.pdf-id'] })
+  } finally {
+    useAuthStore.setState({ user: null })
+    vi.restoreAllMocks()
+  }
+})

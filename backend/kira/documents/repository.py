@@ -3,11 +3,13 @@
 from uuid import UUID
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
 from kira.constants import DocumentStatus
-from kira.db.models import Document, DocumentChunk, utc_now
+from kira.db.models import Document, DocumentChunk, DocumentFolder, utc_now
+from kira.documents.schemas import DocumentConflictError, DocumentNotFoundError
 
 _BUSY = [DocumentStatus.UPLOADING.value, DocumentStatus.PROCESSING.value]
 
@@ -71,11 +73,59 @@ class DocumentRepository:
         rows = await self.db.execute(
             select(Document)
             .where(*filters)
-            .order_by(Document.created_at.desc())
+            .order_by(Document.created_at.desc(), Document.id)
             .limit(limit)
             .offset(offset)
         )
         return list(rows.scalars().all()), total
+
+    async def list_folders(self, user_id: UUID) -> list[DocumentFolder]:
+        rows = await self.db.scalars(
+            select(DocumentFolder)
+            .where(DocumentFolder.user_id == user_id)
+            .order_by(DocumentFolder.name)
+        )
+        return list(rows)
+
+    async def create_folder(self, user_id: UUID, name: str) -> DocumentFolder:
+        folder = await self.db.scalar(
+            insert(DocumentFolder)
+            .values(user_id=user_id, name=name)
+            .on_conflict_do_nothing(index_elements=["user_id", "name"])
+            .returning(DocumentFolder)
+        )
+        if folder is None:
+            raise DocumentConflictError("Thư mục có tên này đã tồn tại.")
+        await self.db.commit()
+        return folder
+
+    async def move_documents(
+        self, user_id: UUID, document_ids: set[UUID], folder_id: UUID | None
+    ) -> None:
+        if (
+            folder_id is not None
+            and await self.db.scalar(
+                select(DocumentFolder.id).where(
+                    DocumentFolder.id == folder_id, DocumentFolder.user_id == user_id
+                )
+            )
+            is None
+        ):
+            raise DocumentNotFoundError
+        moved = await self.db.scalars(
+            update(Document)
+            .where(
+                Document.user_id == user_id,
+                Document.deleted_at.is_(None),
+                Document.id.in_(document_ids),
+            )
+            .values(folder_id=folder_id, updated_at=Document.updated_at)
+            .returning(Document.id)
+        )
+        if set(moved) != document_ids:
+            await self.db.rollback()
+            raise DocumentNotFoundError
+        await self.db.commit()
 
     async def update_document_status(
         self,
