@@ -50,6 +50,12 @@ At startup with `APP_ENV=production` the API, the worker and the CLIs refuse to 
   services), `*.internal`, `*.local`, `*.lan`, and the hosts in `EGRESS_ALLOWED_HOSTS` (for self-hosted
   servers under a public domain; `.example.vn` allows its subdomains).
 
+Importing legal documents by URL calls `https://vbpl.vn` from the worker; in production list `vbpl.vn` in
+`EGRESS_ALLOWED_HOSTS`, or upload the files on the admin page when the machine has no internet access.
+Give the first admin its role with `python -m kira.auth.cli promote <email>` (from `backend/`). After the
+upgrade that removed the personal library, back up PostgreSQL and MinIO and run
+`python -m kira.capabilities.knowledge.documents.cli purge-user-library --yes` to delete the old library files.
+
 ## Chat workflows
 
 Every authenticated chat turn runs through the Harness agent worker. Install the backend with

@@ -12,9 +12,11 @@ Operating context for AI coding assistants and maintainers. `AGENTS.md` and `GEM
 
 ## Project Snapshot
 
-KIRA is an **on-prem document Q&A assistant** for Vietnamese internal documents (scanned PDFs, digital
-PDF/DOCX): authenticated upload, ingestion, hybrid retrieval and answers whose citations point to the exact page.
-Every model runs self-hosted. See `docs/kira-architecture.md` for the current system architecture and
+KIRA is an **on-prem assistant for Vietnamese law and the user's own files**. Admins build a shared legal
+corpus from vbpl.vn pages (or uploaded files); answers about the law cite the exact Điều/khoản, number and
+validity. Files a user attaches in chat (scanned PDFs, digital PDF/DOCX) are parsed for the model to read,
+never indexed, and deleted with the conversation. Every model runs self-hosted. See `docs/legal-corpus.md` for
+the legal corpus design. See `docs/kira-architecture.md` for the current system architecture and
 `docs/kira-repositioning.md` for the rebuild proposal.
 
 **Rebuild** (`rebuild/v2`, now merged into `main`; pre-rebuild state tagged `pre-rebuild`). Only files listed in
@@ -59,7 +61,7 @@ kira/
   db/              session.py, models.py (all ORM, utc_now), migrate.py, migrations/ (Alembic)
   providers/       embedding.py (TEI), rerank.py (TEI), llm.py (OpenAI-compatible), ocr.py (OCR server client), storage.py (MinIO),
                    vector_store.py (Qdrant: dense + sparse named vectors, hybrid RRF query)
-  auth/            login/register/JWT cookie/rate limit
+  auth/            login/register/JWT cookie/rate limit, require_admin, cli.py (`promote <email>`)
   assistant/       THE CORE, never imports capabilities/: service.py (chat turn), registry.py (plugins from
                    AGENT_PLUGINS), scope.py (turn authority), diagrams.py (host-owned diagram versions),
                    plugin SDK: schemas.py, events.py, citations.py ([n] grammar), errors.py, sources.py
@@ -71,18 +73,20 @@ kira/
     mcp/           builtin.py (in-process servers), router.py (HTTP endpoints), client.py (outbound
                    connections and tool discovery), schema.py (bounded JSON Schema validation)
   capabilities/    one package per capability; services.py is what every plugin factory receives
-    knowledge/     document Q&A: plugin.py, answer.py (AnswerQuestion), citations.py (marker check), prompts.py,
-                   text.py (Vietnamese text normalisation for ingestion and search)
+    knowledge/     legal Q&A + attachments: plugin.py, answer.py (AnswerQuestion), citations.py (marker check),
+                   prompts.py, text.py (Vietnamese text normalisation for ingestion and search)
       documents/   upload.py, delete.py, cancel.py, pages.py (page info, page images, original file),
-                   reading.py, ingest.py (ParseDocument, IndexDocument), tasks.py, cli.py (reindex), schemas.py
-        ingestion/ model.py (DocumentModel), pdf.py, office.py, layout.py, headings.py, quality.py, chunk.py
+                   reading.py (attachments, no index), ingest.py (ParseDocument, IndexDocument), fetch.py +
+                   vbpl.py (read a vbpl.vn page), tasks.py, cli.py (reindex, purge-user-library), schemas.py
+        ingestion/ model.py (DocumentModel), pdf.py, office.py, html.py, layout.py, headings.py, quality.py,
+                   chunk.py, legal.py (Chương/Mục/Điều/Khoản parser, one chunk per article)
+      legal/       admin API of the shared corpus: router.py (/admin/legal), service.py (LegalCorpus), schemas.py
       search/      sparse.py (Vietnamese BM25 vectors), service.py (SearchDocuments), router (POST /search)
-      comparison/  two-PDF comparison through its own Harness run (cli.py, harness.py, mcp_server.py)
     weather/       plugin.py (Open-Meteo, optional)
     diagrams/      plugin.py (process diagram tool), routing.py (worker hints for diagram requests)
   evaluation/      cli.py (`make eval-docs`)
     knowledge/     golden.py (golden set + evidence matching), runner.py (per-question scoring),
-                   judge.py (LLM judge), report.py (metrics), comparison.py
+                   judge.py (LLM judge), report.py (metrics)
     assistant/     agent_routing.py (tool routing eval), diagram_fixtures.py
 ```
 
@@ -119,7 +123,8 @@ Enforced by `backend/tests/unit/test_architecture.py`:
 Also:
 
 - Features call each other through their public entry points, not internals.
-- Keep per-user isolation for documents, conversations, retrieval and citations (`user_id` on every query).
+- Keep per-user isolation for attachments and conversations (`user_id` on every query; attachments also by
+  `conversation_id`). The legal corpus is shared: search filters on the `legal` and `in_force` payload, not users.
 - No DI container, no new global mutable state. Add singletons in `deps.py` with `functools.cache`.
 - Nothing speculative: no interface "for later", no setting or feature flag without code that reads it, no
   provider that calls a host outside the deployment.
@@ -135,6 +140,7 @@ Also:
 | Retrieval (hybrid, rerank, BM25 terms) | `backend/kira/capabilities/knowledge/search/`, `providers/vector_store.py`, `providers/rerank.py` |
 | Qdrant collection layout | `providers/vector_store.py`, then `python -m kira.capabilities.knowledge.documents.cli reindex --recreate` |
 | Supported upload types | `backend/kira/capabilities/knowledge/documents/ingestion/parse.py` (`SUPPORTED_TYPES`) |
+| Legal corpus (vbpl.vn import, validity, admin API) | `knowledge/documents/vbpl.py`, `fetch.py`, `knowledge/legal/`, `ingestion/legal.py` |
 | New DB column | `backend/kira/db/models.py` + `make db-revision MSG="..."` |
 | Settings | `backend/kira/config.py` (every field must be read by code) + `.env.example` |
 | Wiring of anything | `backend/kira/deps.py` |
@@ -151,26 +157,40 @@ Also:
 2. Logs a dependency health table (PostgreSQL, Qdrant, MinIO, Redis, Celery, TEI embedding, TEI reranker,
    PaddleOCR). A DOWN service does not stop startup; it fails when used.
 
-### Document upload
+### Chat attachment upload
 
 ```text
-POST /api/v1/documents/upload -> knowledge/documents/router.py (rejects types outside SUPPORTED_TYPES) -> documents/upload.py
+POST /api/v1/documents/upload [conversation_id] -> knowledge/documents/router.py (rejects types outside SUPPORTED_TYPES)
   -> MinIO (providers/storage.py) + documents row (documents/repository.py)
   -> Celery documents.parse: file -> ingestion.parse_file -> DocumentModel JSON in MinIO (<file>.model.json)
        PDF pages: PyMuPDF text layer, or OCR when the page is a scan / its text layer is damaged
-  -> Celery documents.index: DocumentModel -> ingestion.chunk (sections, heading path, pages, boxes)
-       -> TEI embeddings -> Qdrant + document_chunks rows -> status completed
+  -> status completed: never indexed
 ```
 
-Requires Redis and a running worker: `make dev-worker`. `documents.index` can be re-run from the stored model
-without parsing or OCR again (`python -m kira.capabilities.knowledge.documents.cli reindex`). The parser temporarily stages the
-original file on local disk and stores the resulting document model in MinIO.
+A new chat uploads before its conversation exists; the first turn that sends the file in `document_ids` binds it
+to the conversation, and every later turn can read all of the conversation's attachments (`deps.chat_turn_scope`).
+Deleting the conversation deletes them. Requires Redis and a running worker: `make dev-worker`.
+
+### Legal corpus (admin)
+
+```text
+POST /api/v1/admin/legal/import {urls} (require_admin) -> knowledge/legal/router.py -> legal/service.py LegalCorpus
+  -> documents row with legal={source_url, vbpl_id} (re-importing a URL refreshes the same row)
+  -> Celery documents.fetch: GET the vbpl.vn page -> initialDoc metadata into documents.legal, full-text HTML to MinIO
+  -> documents.parse (ingestion/html.py) -> documents.index: ingestion/legal.py one chunk per Điều (split by khoản)
+       -> Qdrant payload legal, in_force (status != HHL), number, title, provision, status_name, source_url
+```
+
+`POST /admin/legal/upload` takes a file with the metadata instead; `PATCH /admin/legal/{id}` changes the validity
+(Qdrant `set_payload`, no reindex); `POST /{id}/refresh` fetches or parses again. Production needs `vbpl.vn` in
+`EGRESS_ALLOWED_HOSTS`. `documents.index` can be re-run from the stored model without fetching or OCR
+(`python -m kira.capabilities.knowledge.documents.cli reindex`).
 
 ### Search
 
 ```text
 POST /api/v1/search -> knowledge/search/router.py -> search/service.py SearchDocuments
-  -> TEI embed(query) + sparse.encode_query -> Qdrant prefetch dense + sparse (user_id filter) -> RRF
+  -> TEI embed(query) + sparse.encode_query -> Qdrant prefetch dense + sparse (legal + in_force filter) -> RRF
   -> TEI /rerank of the top SEARCH_RERANK_TOP fused candidates -> top-k hits (filename, pages, heading path)
 ```
 
@@ -191,16 +211,18 @@ POST /api/v1/chat/stream -> conversations/router.py (conversation ownership) -> 
 The frontend turns `[n]` into a button for the citation with `number == n` (`StreamingText.linkCitations`).
 Citations carry `boxes` (page + bbox in PDF points); the source panel shows the page image from
 `GET /api/v1/documents/{id}/pages/{n}/image?zoom=` with the boxes highlighted (`sources/CitationPagePreview.tsx`).
-Documents: `GET /{id}/pages` (per-page OCR info), `POST /{id}/process` (parse + index again),
-`POST /{id}/reindex` (index only). Personal folders: `GET`/`POST /folders`, `PATCH /folder` (move files).
+Legal citations also carry `document_number`, `provision` (e.g. `D35.K2`), `status_name` and `source_url`; the
+panel shows "Điều 35 khoản 2 · 45/2019/QH14 · validity" with a vbpl.vn link and answers get the fixed
+reference-only note (`features/chat/legal-citation.ts`). Attachments: `GET /{id}/pages` (per-page OCR info),
+`POST /{id}/process` (parse again).
 
 ### Harness chat
 
 Every authenticated chat turn enters `assistant/service.py`. Each
 turn starts an isolated worker and exposes only the configured and role-authorized plugins over
 MCP. The API assembles canonical parts, preserves their document markers and emits a versioned
-`parts` event. Message metadata stores the parts for reload. `capabilities/knowledge/plugin.py` delegates
-to `AnswerQuestion`. The optional weather plugin resolves places locally and checks the public
+`parts` event. Message metadata stores the parts for reload. `capabilities/knowledge/plugin.py`: `ask_documents`
+searches the legal corpus through `AnswerQuestion`; `read_document` reads the turn's attachments in order. The optional weather plugin resolves places locally and checks the public
 destination against its deployment policy. Plugin factories, including test-only prepare capabilities,
 are configured with `AGENT_PLUGINS`. Built-in documents and weather run through native
 MCP sessions bound to the authenticated turn. Add external read tools through `MCP_SERVERS`

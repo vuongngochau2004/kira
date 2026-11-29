@@ -1,6 +1,6 @@
 # Legal corpus and chat attachments
 
-Status: agreed design, not implemented (2026-11-29). Supersedes the "kho văn bản pháp luật" non-goal in
+Status: implemented on 2026-11-29 (see §9 for where the implementation differs from the plan). Supersedes the "kho văn bản pháp luật" non-goal in
 `kira-repositioning.md`.
 
 ## 1. Goal
@@ -194,3 +194,32 @@ it changes.
 - Architecture test still passes (no capability imports another, `assistant/` names no capability tool).
 - On the pilot golden set: every answered question cites at least one correct provision, and every no-answer
   question returns the fixed not-found text.
+
+## 9. Implementation notes
+
+What changed against the plan above while building it:
+
+- **Attachments use the existing `read_document` tool.** It already reads a parsed `DocumentModel` in order with
+  a continuation cursor, so there is no `LLM_CONTEXT_TOKENS` setting and no per-turn reranking.
+- **Attachments stay in scope for the whole conversation.** A new chat uploads before its conversation exists;
+  the first turn that sends the file binds it (`DocumentRepository.bind_attachments`), and every later turn can
+  read all of the conversation's attachments.
+- **The personal library was removed together with the attachments (PR 3), not in a later PR.** Binding an
+  unbound upload on the first turn is only safe when no library document can be mistaken for one.
+  `purge-user-library` skips documents younger than a day, so uploads of a chat still being written are kept.
+- **The two-PDF comparison was removed** (PR 2), at the owner's request.
+- **VBHN is not preferred automatically.** Nothing on the page links a consolidated text to the documents it
+  consolidates, so admins import the VBHN when they want it searched.
+- **Only the structure parser was ported** from `pre-rebuild`; reference extraction and the number regex had no
+  caller. The parser also recognises `Mục` headings, which the old one folded into the previous article.
+- The fetch stage lives in `knowledge/documents/fetch.py` and `vbpl.py` (next to the other ingestion stages),
+  the admin API in `knowledge/legal/`.
+
+Pull requests as built (stacked, each on the previous branch): `docs/legal-corpus-design`,
+`refactor/remove-comparison`, `feat/chat-attachments`, `feat/legal-ingestion`, `feat/legal-corpus`,
+`feat/admin-legal-ui`, `feat/legal-golden-set`.
+
+Not verified on the development machine (no Docker): the integration tests, the migrations against PostgreSQL,
+a live vbpl.vn import and `make eval-docs`. The vbpl reader was checked against saved pages of documents 139264
+and 3851.
+
