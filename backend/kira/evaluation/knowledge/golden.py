@@ -20,7 +20,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from kira.core.text import normalize_text
+from kira.capabilities.knowledge.text import normalize_text
 
 KINDS = {"lookup", "table", "multi", "followup", "no_answer"}
 

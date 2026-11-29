@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from kira.capabilities.knowledge.documents.ingestion.headings import heading_level, structural_level
 from kira.capabilities.knowledge.documents.ingestion.model import BBox, Block, BlockKind
-from kira.core.text import normalize_text
+from kira.capabilities.knowledge.text import normalize_text
 
 FontLevel = Callable[[float | None], int | None]
 

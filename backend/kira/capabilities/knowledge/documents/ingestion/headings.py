@@ -8,7 +8,7 @@ Levels: 1 = Phần / Phụ lục / an all-caps title, 2 = Chương / Roman numer
 
 import re
 
-from kira.core.text import normalize_text
+from kira.capabilities.knowledge.text import normalize_text
 
 _MAX_HEADING_CHARS = 120
 _MAX_CAPS_TITLE_CHARS = 80

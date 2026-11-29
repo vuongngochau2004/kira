@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from kira.core import health as startup_health
-from kira.core.health import _check_celery_worker, _check_service
+from kira import health as startup_health
+from kira.health import _check_celery_worker, _check_service
 
 
 @pytest.mark.asyncio

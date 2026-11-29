@@ -5,8 +5,8 @@ from uuid import UUID
 
 from kira.capabilities.knowledge.search.schemas import SearchHit
 from kira.capabilities.knowledge.search.sparse import encode_query
+from kira.capabilities.knowledge.text import normalize_text
 from kira.core.request_trace import record_search_call
-from kira.core.text import normalize_text
 from kira.providers.embedding import TEIEmbedding
 from kira.providers.rerank import TEIReranker
 from kira.providers.vector_store import QdrantVectorStore, ScoredChunk

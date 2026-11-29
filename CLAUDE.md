@@ -52,8 +52,10 @@ kira/
   config.py        Settings (pydantic, env + repo-root .env); REPO_ROOT
   deps.py          THE wiring file: provider singletons and service factories
   worker.py        Celery app (+ CeleryTaskQueue for revoking tasks)
+  health.py        startup dependency report (probes every provider and the Celery worker)
   constants.py     enums (DocumentStatus, MessageRole, UserRole) and shared constants
-  core/            technical helpers without business logic (logging, health, cors, errors, tracing)
+  core/            bottom layer, reads only config: logging, cors, errors, egress policy, request tracing,
+                   the Celery worker event loop
   db/              session.py, models.py (all ORM, utc_now), migrate.py, migrations/ (Alembic)
   providers/       embedding.py (TEI), rerank.py (TEI), llm.py (OpenAI-compatible), ocr.py (OCR server client), storage.py (MinIO),
                    vector_store.py (Qdrant: dense + sparse named vectors, hybrid RRF query)
@@ -67,7 +69,8 @@ kira/
     mcp/           builtin.py (in-process servers), router.py (HTTP endpoints), client.py (outbound
                    connections and tool discovery), config.py and schema.py (registration and validation)
   capabilities/    one package per capability; services.py is what every plugin factory receives
-    knowledge/     document Q&A: plugin.py, answer.py (AnswerQuestion), citations.py (marker check), prompts.py
+    knowledge/     document Q&A: plugin.py, answer.py (AnswerQuestion), citations.py (marker check), prompts.py,
+                   text.py (Vietnamese text normalisation for ingestion and search)
       documents/   upload.py, delete.py, cancel.py, pages.py (page info, page images, original file),
                    reading.py, ingest.py (ParseDocument, IndexDocument), tasks.py, cli.py (reindex), schemas.py
         ingestion/ model.py (DocumentModel), pdf.py, office.py, layout.py, headings.py, quality.py, chunk.py
@@ -106,6 +109,7 @@ Enforced by `backend/tests/unit/test_architecture.py`:
    `TurnScope` gets the knowledge reader and readability check as callables). One named exception:
    `assistant/mcp/router.py`, an HTTP entry point that publishes built-in capabilities.
 7. `capabilities/<x>/` does not import another capability (only `capabilities/services.py`).
+8. `kira/core/` imports nothing from `kira` except `kira.config`: no providers, features or wiring.
 
 Also:
 

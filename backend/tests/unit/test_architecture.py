@@ -139,3 +139,16 @@ def test_capabilities_do_not_import_each_other() -> None:
             and not _imports_package(m, "kira.capabilities.services")
         ]
     assert offenders == [], "capabilities talk to each other only through the assistant"
+
+
+def test_core_depends_only_on_settings() -> None:
+    offenders = [
+        f"{_rel(p)}: {m}"
+        for p in _sources()
+        if _rel(p).startswith("core/")
+        for m in sorted(_imported_modules(p))
+        if _imports_package(m, "kira")
+        and not _imports_package(m, "kira.core")
+        and not _imports_package(m, "kira.config")
+    ]
+    assert offenders == [], "core/ is the bottom layer: technical helpers that read only settings"
