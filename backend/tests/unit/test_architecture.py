@@ -142,6 +142,16 @@ def test_core_depends_only_on_settings() -> None:
     assert offenders == [], "core/ is the bottom layer: technical helpers that read only settings"
 
 
+def test_config_depends_only_on_core() -> None:
+    # Settings sit just above core/: importing kira.config must not load a feature.
+    offenders = [
+        m
+        for m in sorted(_imported_modules(KIRA / "config.py"))
+        if _imports_package(m, "kira") and not _imports_package(m, "kira.core")
+    ]
+    assert offenders == [], "settings shapes (e.g. RemoteServer) live in kira/config.py"
+
+
 def test_assistant_core_names_no_capability_tool() -> None:
     # Capabilities declare behaviour on their Plugin (context_kind, private_results, route);
     # the core must not special-case a tool by name such as "documents__read_document".

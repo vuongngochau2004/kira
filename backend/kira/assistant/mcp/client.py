@@ -19,10 +19,10 @@ from pydantic_core import PydanticSerializationError
 
 from kira.assistant.citations import strip_markers
 from kira.assistant.diagrams import DiagramResult, outline
-from kira.assistant.mcp.config import RemoteServer
 from kira.assistant.mcp.schema import supported_schema, validate_remote_value
 from kira.assistant.registry import Plugin
 from kira.assistant.schemas import Part, TurnContext
+from kira.config import RemoteServer
 
 logger = logging.getLogger(__name__)
 _MAX_RESPONSE = 2 * 1024 * 1024

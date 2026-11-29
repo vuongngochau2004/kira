@@ -60,14 +60,16 @@ kira/
   providers/       embedding.py (TEI), rerank.py (TEI), llm.py (OpenAI-compatible), ocr.py (OCR server client), storage.py (MinIO),
                    vector_store.py (Qdrant: dense + sparse named vectors, hybrid RRF query)
   auth/            login/register/JWT cookie/rate limit
-  assistant/       THE CORE, never imports capabilities/: service.py (chat turn), runtime.py and worker.py
-                   (isolated Harness), registry.py (plugins from AGENT_PLUGINS), scope.py (turn authority),
-                   diagrams.py (host-owned diagram versions), mcp_bridge.py (worker stdio entry point),
+  assistant/       THE CORE, never imports capabilities/: service.py (chat turn), registry.py (plugins from
+                   AGENT_PLUGINS), scope.py (turn authority), diagrams.py (host-owned diagram versions),
                    plugin SDK: schemas.py, events.py, citations.py ([n] grammar), errors.py, sources.py
+    harness/       runtime.py (API side: worker process + tool host), worker.py (isolated SDK session),
+                   mcp_bridge.py (the worker's stdio MCP entry point)
+    actions/       service.py (prepare/decide confirmed actions), repository.py (preview locking SQL)
     conversations/ router (conversation CRUD + stream), sse.py, messages.py (persistence), repository,
                    history, turns
     mcp/           builtin.py (in-process servers), router.py (HTTP endpoints), client.py (outbound
-                   connections and tool discovery), config.py and schema.py (registration and validation)
+                   connections and tool discovery), schema.py (bounded JSON Schema validation)
   capabilities/    one package per capability; services.py is what every plugin factory receives
     knowledge/     document Q&A: plugin.py, answer.py (AnswerQuestion), citations.py (marker check), prompts.py,
                    text.py (Vietnamese text normalisation for ingestion and search)
@@ -110,7 +112,9 @@ Enforced by `backend/tests/unit/test_architecture.py`:
    lists what `/mcp/*` serves). A capability declares its behaviour on its `Plugin` (`context_kind`,
    `private_results`, `route`) and its in-process MCP server as a `BuiltinServer`.
 7. `capabilities/<x>/` does not import another capability (only `capabilities/services.py`).
-8. `kira/core/` imports nothing from `kira` except `kira.config`: no providers, features or wiring.
+8. `kira/core/` imports nothing from `kira` except `kira.config`, and `kira/config.py` imports only `kira.core`:
+   no providers, features or wiring below them. Settings shapes such as `RemoteServer` (`MCP_SERVERS`) live in
+   `config.py`.
 
 Also:
 
