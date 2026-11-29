@@ -89,7 +89,7 @@ async def test_duplicate_parallel_reads_execute_and_render_once():
 
 
 async def test_mixed_with_disabled_capability_keeps_host_answer_and_model_limitation():
-    from kira.assistant.runtime import RemainingNotice
+    from kira.assistant.harness.runtime import RemainingNotice
 
     async def read(*_):
         return Part(plugin="documents", text="Khoản chi [1]", citations=[{"number": 1}])
@@ -105,7 +105,7 @@ async def test_mixed_with_disabled_capability_keeps_host_answer_and_model_limita
 
 
 async def test_clarification_after_invalid_arguments_is_a_usable_turn():
-    from kira.assistant.runtime import RemainingNotice
+    from kira.assistant.harness.runtime import RemainingNotice
 
     async def never_called(*_):
         pytest.fail("Rejected arguments must not reach the plugin")
@@ -140,7 +140,7 @@ async def test_two_paraphrased_calls_returning_the_same_evidence_display_it_once
 
 
 async def test_outage_does_not_turn_into_a_claim_of_absent_evidence():
-    from kira.assistant.runtime import RemainingNotice
+    from kira.assistant.harness.runtime import RemainingNotice
 
     async def outage(*_):
         raise TimeoutError
@@ -159,7 +159,7 @@ async def test_outage_does_not_turn_into_a_claim_of_absent_evidence():
 async def test_slow_remote_call_leaves_time_to_complete_a_mixed_turn():
     from dataclasses import replace
 
-    from kira.assistant.runtime import remote_call_deadline
+    from kira.assistant.harness.runtime import remote_call_deadline
 
     async def slow(args, ctx):
         await asyncio.Event().wait()

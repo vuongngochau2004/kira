@@ -20,10 +20,10 @@ from kira.assistant.conversations.turns import (
     diagram_candidates,
 )
 from kira.assistant.diagrams import DiagramReference
+from kira.assistant.harness.runtime import Runtime
 from kira.assistant.mcp.builtin import BuiltinServer
 from kira.assistant.mcp.client import MCPConnections
 from kira.assistant.registry import Plugin, Registry
-from kira.assistant.runtime import Runtime
 from kira.assistant.scope import TurnScope
 from kira.assistant.service import AgentChat
 from kira.auth.repository import SqlAlchemyUserAccountRepository

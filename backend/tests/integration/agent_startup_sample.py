@@ -4,7 +4,7 @@ import json
 import sys
 import time
 
-from kira.assistant.worker import build_sdk
+from kira.assistant.harness.worker import build_sdk
 from kira.providers.harness_transport import RelaySettings, TurnPolicy, model_transport
 
 

@@ -14,9 +14,9 @@ from uuid import UUID
 
 import httpx
 
+from kira.assistant.harness.runtime import Runtime
 from kira.assistant.mcp.builtin import bind_builtin
 from kira.assistant.registry import Registry
-from kira.assistant.runtime import Runtime
 from kira.assistant.schemas import Part
 from kira.assistant.service import AgentChat
 from kira.capabilities.diagrams import plugin as diagrams

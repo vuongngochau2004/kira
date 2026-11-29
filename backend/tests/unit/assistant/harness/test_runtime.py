@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from kira.assistant import runtime
-from kira.assistant.runtime import RemainingNotice, Runtime, ToolHost
+from kira.assistant.harness import runtime
+from kira.assistant.harness.runtime import RemainingNotice, Runtime, ToolHost
 from kira.config import settings
 
 

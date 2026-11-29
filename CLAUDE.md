@@ -60,10 +60,12 @@ kira/
   providers/       embedding.py (TEI), rerank.py (TEI), llm.py (OpenAI-compatible), ocr.py (OCR server client), storage.py (MinIO),
                    vector_store.py (Qdrant: dense + sparse named vectors, hybrid RRF query)
   auth/            login/register/JWT cookie/rate limit
-  assistant/       THE CORE, never imports capabilities/: service.py (chat turn), runtime.py and worker.py
-                   (isolated Harness), registry.py (plugins from AGENT_PLUGINS), scope.py (turn authority),
-                   diagrams.py (host-owned diagram versions), mcp_bridge.py (worker stdio entry point),
+  assistant/       THE CORE, never imports capabilities/: service.py (chat turn), registry.py (plugins from
+                   AGENT_PLUGINS), scope.py (turn authority), diagrams.py (host-owned diagram versions),
                    plugin SDK: schemas.py, events.py, citations.py ([n] grammar), errors.py, sources.py
+    harness/       runtime.py (API side: worker process + tool host), worker.py (isolated SDK session),
+                   mcp_bridge.py (the worker's stdio MCP entry point)
+    actions/       service.py (prepare/decide confirmed actions), repository.py (preview locking SQL)
     conversations/ router (conversation CRUD + stream), sse.py, messages.py (persistence), repository,
                    history, turns
     mcp/           builtin.py (in-process servers), router.py (HTTP endpoints), client.py (outbound
