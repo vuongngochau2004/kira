@@ -26,13 +26,9 @@ flowchart TD
     RAG --> Search
     Search -->|Dense + BM25| Index
     RAG -->|Generate from eligible sources| LLM["Self-hosted LLM"]
-    CLI["Comparison CLI · two indexed PDFs"] --> Tools["Harness MCP tools · search and read pages"]
-    Tools -->|One selected PDF per search| Search
-    Tools -->|Read page blocks| Pages["DocumentPages · MinIO model"]
 ```
 
-The deployment selects packaged workflows with `AGENT_PLUGINS` and external read tools with `MCP_SERVERS`. The comparison CLI is a
-separate entry point for operators. The [deployment diagram](kira-architecture.html) maps the API and
+The deployment selects packaged workflows with `AGENT_PLUGINS` and external read tools with `MCP_SERVERS`. The [deployment diagram](kira-architecture.html) maps the API and
 worker to their stores and model endpoints.
 
 ## Runtime components
@@ -267,13 +263,3 @@ flowchart LR
 
 [Deployment configuration](deployment.md#chat-workflows) · [Evaluations and release decision](../eval/agent/README.md)
 
-## Two-PDF comparison CLI
-
-An operator runs `python -m kira.capabilities.knowledge.comparison.cli` with a user ID, two distinct document IDs and a question.
-The CLI starts a Harness worker and a read-only MCP server scoped to the pair. Each tool verifies that
-the selected PDF belongs to the supplied user and has finished indexing. Search is restricted to one
-document at a time. Reading a page from its stored model records numbered excerpts in a temporary SQLite
-evidence ledger. The CLI validates the model's source references against that ledger before returning
-findings, citations and execution details as JSON.
-See the [CLI](../backend/kira/capabilities/knowledge/comparison/cli.py), [tools](../backend/kira/capabilities/knowledge/comparison/tools.py) and
-[comparison evaluation](../eval/comparison/README.md).
