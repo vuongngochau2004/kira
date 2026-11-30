@@ -125,6 +125,10 @@ class ParseDocument:
             await self.repository.record_parse_result(
                 document_id, model.page_count, model.ocr_page_count, model.version
             )
+            # An attachment is ready once it can be read: it is never indexed.
+            await self.repository.update_document_status(
+                document_id=document_id, status=DocumentStatus.COMPLETED.value
+            )
         except Exception as exc:
             logger.exception("Parsing failed for document %s", document_id)
             return await self._fail(document_id, f"Parsing failed: {exc}")

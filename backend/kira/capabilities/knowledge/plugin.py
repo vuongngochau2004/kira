@@ -8,7 +8,6 @@ from kira.assistant.registry import Plugin
 from kira.assistant.schemas import Part, TurnContext
 from kira.assistant.sources import SourceRange
 from kira.capabilities.knowledge.answer import AnswerQuestion
-from kira.capabilities.knowledge.documents.reading import ReadUnavailableError
 from kira.capabilities.services import Services
 
 
@@ -42,29 +41,9 @@ SERVER = BuiltinServer("documents", _encode, _decode)
 
 def create_workflow(answers: AnswerQuestion) -> Plugin:
     async def answer(args: DocumentQuestion, context: TurnContext) -> Part:
-        scope = context.scope
-        selected = scope.selected_documents if scope is not None else {}
-        if (
-            scope
-            and selected
-            and set(await scope.lookup_documents(list(selected))) != set(selected)
-        ):
-            raise ReadUnavailableError("Không thể đọc tài liệu đã chọn.")
-        events = (
-            answers.stream(
-                args.query, context.user_id, context.history, document_ids=list(selected)
-            )
-            if selected
-            else answers.stream(args.query, context.user_id, context.history)
-        )
-        async for event in events:
+        # Attachments are read with read_document; they have no vectors to search.
+        async for event in answers.stream(args.query, context.user_id, context.history):
             if event.kind == "final":
-                if (
-                    scope
-                    and selected
-                    and set(await scope.lookup_documents(list(selected))) != set(selected)
-                ):
-                    raise ReadUnavailableError("Không thể đọc tài liệu đã chọn.")
                 data = event.data
                 return Part(
                     plugin="documents",
@@ -123,25 +102,13 @@ async def read_document(args: ReadArguments, context: TurnContext) -> Part:
     )
 
 
-async def find_documents(args: DocumentQuestion, context: TurnContext) -> Part:
-    if context.scope is None:
-        raise PermissionError("No document scope")
-    result = await context.scope.discover(args.query)
-    return Part(
-        plugin="documents__find_documents",
-        status="success" if result["documents"] else "missing",
-        text="Đã kiểm tra các tài liệu phù hợp trong thư viện.",
-        context_data=result,
-    )
-
-
 def create_all(services: Services) -> tuple[Plugin, ...]:
     entries = (
         create_workflow(services.answer),
         Plugin(
             "documents__read_document",
             (
-                "Đọc tài liệu được chọn hoặc tìm thấy theo thứ tự. Mặc định đọc toàn tài liệu. "
+                "Đọc tệp người dùng đính kèm theo thứ tự. Mặc định đọc toàn tài liệu. "
                 "Dùng cursor để đọc tiếp cho tới khi có read_ref hoặc có thiếu trang. "
                 "Dùng range với unit page (PDF) hoặc block (DOCX/TXT/MD) cho phạm vi rõ ràng. "
                 "Nếu nhiều tệp có thể là nguồn và yêu cầu chưa xác định được tệp, hãy hỏi."
@@ -151,19 +118,6 @@ def create_all(services: Services) -> tuple[Plugin, ...]:
             label="Đọc tài liệu",
             native_name="read_document",
             context_kind="document",
-        ),
-        Plugin(
-            "documents__find_documents",
-            (
-                "Tìm tệp trong thư viện khi cần vẽ quy trình từ tài liệu chưa được chọn. "
-                "Sau khi xác định đúng tệp, gọi công cụ đọc theo thứ tự. "
-                "Nếu nhiều phiên bản hợp lý có thể đổi nội dung, hỏi người dùng chọn phiên bản."
-            ),
-            DocumentQuestion,
-            find_documents,
-            label="Tìm tài liệu",
-            native_name="find_documents",
-            context_kind="document_search",
         ),
     )
     return tuple(bind_builtin(SERVER, tool, siblings=entries) for tool in entries)

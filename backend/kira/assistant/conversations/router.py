@@ -35,7 +35,7 @@ from kira.constants import (
 )
 from kira.db.models import User
 from kira.db.session import get_session
-from kira.deps import agent_registry, chat_service, chat_turn_scope
+from kira.deps import agent_registry, chat_service, chat_turn_scope, delete_document_service
 
 router = APIRouter()
 limit_chat_request = limit_user_requests("chat", maximum=60, window_seconds=60)
@@ -214,6 +214,7 @@ async def delete_conversation_endpoint(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=ERR_CONVERSATION_NOT_FOUND
         )
+    await delete_document_service(db).delete_attachments(current_user.id, conv.id)
 
     return {"status": "success", "message": "Conversation deleted successfully"}
 

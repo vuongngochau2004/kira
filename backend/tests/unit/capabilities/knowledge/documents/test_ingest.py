@@ -116,6 +116,8 @@ async def test_parse_stores_the_document_model_and_page_statistics() -> None:
         "stage": "parsing",
     }
     assert repository.parse_result == (DOC_ID, 0, 0, model.version)
+    # An attachment is ready once parsed: it is never indexed.
+    assert repository.statuses[-1] == {"document_id": DOC_ID, "status": "completed"}
 
 
 async def test_parse_fails_a_document_without_text_and_unindexes_it() -> None:

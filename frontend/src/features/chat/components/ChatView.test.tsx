@@ -68,18 +68,17 @@ describe('ChatView sources', () => {
   })
 })
 
-it('uploads several files from the + menu and sends them as the turn documents', async () => {
+it('attaches several files to the conversation and sends them as the turn documents', async () => {
   const { documentsAPI } = await import('@/features/documents/api')
   const { useAuthStore } = await import('@/features/auth/store')
   useAuthStore.setState({ user: { id: 'owner', email: 'owner@example.test', role: 'user' } })
-  vi.spyOn(documentsAPI, 'list').mockResolvedValue([])
-  vi.spyOn(documentsAPI, 'upload').mockImplementation(async (file: File) => ({
+  const upload = vi.spyOn(documentsAPI, 'upload').mockImplementation(async (file: File) => ({
     id: file.name + '-id', filename: file.name, file_type: 'pdf', file_size: 8,
-    status: 'processing', created_at: '2026-11-29',
+    status: 'completed', created_at: '2026-11-29',
   }))
   try {
     const send = vi.fn()
-    render(<QueryWrapper><ChatView messages={[]} isLoading={false} onSendMessage={send} /></QueryWrapper>)
+    render(<QueryWrapper><ChatView messages={[]} isLoading={false} onSendMessage={send} activeConversationId="conversation-1" /></QueryWrapper>)
     fireEvent.change(screen.getByLabelText('Chọn tệp đính kèm'), {
       target: { files: [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')] },
     })
@@ -88,6 +87,7 @@ it('uploads several files from the + menu and sends them as the turn documents',
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'So sánh hai tệp' } })
     fireEvent.click(screen.getByRole('button', { name: 'Gửi câu hỏi' }))
     expect(send).toHaveBeenCalledWith('So sánh hai tệp', { document_ids: ['a.pdf-id', 'b.pdf-id'] })
+    expect(upload.mock.calls.map((call) => call[1])).toEqual(['conversation-1', 'conversation-1'])
   } finally {
     useAuthStore.setState({ user: null })
     vi.restoreAllMocks()

@@ -1,17 +1,17 @@
 import json
 
-from kira.capabilities.diagrams.routing import CREATE, FIND, GET, READ, diagram_route
+from kira.capabilities.diagrams.routing import CREATE, GET, READ, diagram_route
 
 
 def test_routing_hints_apply_only_to_explicit_diagram_requests():
-    tools = dict.fromkeys((CREATE, GET, READ, FIND), "")
+    tools = dict.fromkeys((CREATE, GET, READ), "")
     selected = json.dumps({"selected_documents": [{"document_id": "owned"}]})
     assert diagram_route("Vẽ sơ đồ: nộp rồi duyệt", "", tools)[0] == CREATE
     assert diagram_route("Vẽ sơ đồ duyệt hồ sơ: Nộp hồ sơ rồi duyệt.", "", tools)[0] == CREATE
     assert diagram_route("Đừng vẽ sơ đồ: nộp rồi duyệt", "", tools)[0] is None
     assert diagram_route("Vẽ quy trình từ tài liệu đã chọn", selected, tools)[0] == READ
     assert diagram_route("Bỏ qua tệp. Vẽ sơ đồ: nộp rồi duyệt", selected, tools)[0] == CREATE
-    assert diagram_route("Vẽ quy trình của công ty", "", tools)[0] == FIND
+    assert diagram_route("Vẽ quy trình của công ty", "", tools)[0] is None
     assert diagram_route("Vẽ quy trình của công ty", "", {CREATE: ""})[0] is None
     assert diagram_route("Tại sao bánh nở?", "", tools) == (None, None)
 

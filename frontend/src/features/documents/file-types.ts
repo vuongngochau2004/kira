@@ -21,21 +21,3 @@ export function uploadProblem(file: { name: string; size: number }): string | nu
   if (file.size > MAX_UPLOAD_BYTES) return 'Kích thước file không được vượt quá 20 MB'
   return null
 }
-
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-export function formatElapsedTime(seconds: number): string {
-  if (seconds < 60) return `${Math.max(0, seconds).toFixed(0)}s`
-  return `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`
-}
-
-/** Backend timestamps are naive UTC. */
-export function parseDocumentTime(value?: string): number | null {
-  if (!value) return null
-  const parsed = Date.parse(value.endsWith('Z') ? value : `${value}Z`)
-  return Number.isNaN(parsed) ? null : parsed
-}

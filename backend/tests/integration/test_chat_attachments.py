@@ -1,29 +1,25 @@
-"""Migrate an older library and exercise atomic moves inside a disposable transaction."""
+"""Migrate an older library and bind chat attachments inside a disposable transaction."""
 
 from uuid import uuid4
 
 import pytest
 from alembic import command
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.schema import CreateSchema
 
 from kira.capabilities.knowledge.documents.repository import DocumentRepository
-from kira.capabilities.knowledge.documents.schemas import (
-    DocumentConflictError,
-    DocumentNotFoundError,
-)
 from kira.config import settings
 from kira.db.migrate import _alembic_config
-from kira.db.models import Document
 
 pytestmark = pytest.mark.integration
 
 
-async def test_existing_library_migration_and_owned_folder_moves() -> None:
+async def test_attachments_bind_once_and_stay_in_their_conversation() -> None:
     engine = create_async_engine(settings.database_url)
-    schema = "library_test_" + uuid4().hex
+    schema = "attachments_test_" + uuid4().hex
     owner, other, first, second, foreign = (uuid4() for _ in range(5))
+    chat, other_chat = uuid4(), uuid4()
     try:
         async with engine.connect() as conn:
             await conn.begin()
@@ -47,34 +43,27 @@ async def test_existing_library_migration_and_owned_folder_moves() -> None:
                     {"id": doc, "user": user},
                 )
             await conn.run_sync(lambda c: command.upgrade(_alembic_config(c), "head"))
+            for conversation in (chat, other_chat):
+                await conn.execute(
+                    text("INSERT INTO conversations (id,user_id,title) VALUES (:id,:user,'t')"),
+                    {"id": conversation, "user": owner},
+                )
             async with AsyncSession(
                 conn, expire_on_commit=False, join_transaction_mode="create_savepoint"
             ) as session:
                 repo = DocumentRepository(session)
-                documents, total = await repo.list_documents(owner)
-                assert total == 2 and all(doc.folder_id is None for doc in documents)
-                folder = (await repo.create_folder(owner, "Dự án")).id
-                other_folder = (await repo.create_folder(other, "Dự án")).id
-                with pytest.raises(DocumentConflictError):
-                    await repo.create_folder(owner, "Dự án")
-                assert [row.id for row in await repo.list_folders(owner)] == [folder]
-                with pytest.raises(DocumentNotFoundError):
-                    await repo.move_documents(owner, {first, foreign}, folder)
-                with pytest.raises(DocumentNotFoundError):
-                    await repo.move_documents(owner, {first}, other_folder)
-                assert (
-                    await session.scalar(select(Document.folder_id).where(Document.id == first))
-                    is None
-                )
-                await repo.move_documents(owner, {first, second}, folder)
+                assert await repo.owns_conversation(owner, chat)
+                assert not await repo.owns_conversation(other, chat)
+                await repo.bind_attachments(owner, chat, [first, foreign])
+                assert [doc.id for doc in await repo.conversation_documents(owner, chat)] == [first]
+                await repo.bind_attachments(owner, other_chat, [first])  # already bound: no move
+                assert set(await repo.get_owned_read_sources(owner, [first, second], chat)) == {
+                    first,
+                    second,
+                }
                 assert set(
-                    await session.scalars(select(Document.id).where(Document.folder_id == folder))
-                ) == {first, second}
-                await repo.move_documents(owner, {first}, None)
-                assert (
-                    await session.scalar(select(Document.folder_id).where(Document.id == first))
-                    is None
-                )
+                    await repo.get_owned_read_sources(owner, [first, second], other_chat)
+                ) == {second}
             await conn.run_sync(lambda c: command.downgrade(_alembic_config(c), "0002"))
             assert await conn.scalar(text("SELECT count(*) FROM documents")) == 3
             await conn.rollback()

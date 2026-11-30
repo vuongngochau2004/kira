@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { FileText, MessageSquare, Search } from 'lucide-react'
+import { MessageSquare, Search } from 'lucide-react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Kbd } from '@/components/ui/kbd'
 import { useUiStore } from '@/components/layout/ui-store'
@@ -10,16 +10,13 @@ import { useNewChat } from '@/components/layout/use-new-chat'
 import { UNTITLED } from '@/features/chat/components/RecentConversations'
 import { useConversationSearch, useConversations } from '@/features/chat/hooks/use-conversations'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
-import { useDocumentList } from '@/features/documents/hooks/use-document-list'
-import { useDocumentOpener } from '@/features/documents/hooks/use-document-opener'
-import { DocumentPreviewDialog } from '@/features/documents/components/DocumentPreviewDialog'
 import { useTheme } from '@/lib/theme-store'
 import { useModKey } from '@/lib/use-mod-key'
 import { cn } from '@/lib/utils'
 
 interface Option {
   id: string
-  group: 'Hội thoại' | 'Tài liệu' | 'Lệnh'
+  group: 'Hội thoại' | 'Lệnh'
   label: string
   keys?: string
   icon?: React.ReactNode
@@ -28,7 +25,7 @@ interface Option {
 
 const fold = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
-/** Ctrl/⌘ K: jump to a conversation or document, or run a command. */
+/** Ctrl/⌘ K: jump to a conversation, or run a command. */
 export function CommandPalette() {
   const router = useRouter()
   const mod = useModKey()
@@ -38,12 +35,10 @@ export function CommandPalette() {
   const toggleSources = useSourcesStore((state) => state.toggleOpen)
   const newChat = useNewChat()
   const { setTheme } = useTheme()
-  const opener = useDocumentOpener()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const { data: recent = [] } = useConversations()
   const { data: found = [] } = useConversationSearch(query)
-  const { data: documents = [] } = useDocumentList()
 
   const options = useMemo<Option[]>(() => {
     const q = fold(query.trim())
@@ -54,29 +49,16 @@ export function CommandPalette() {
       icon: <MessageSquare aria-hidden="true" />,
       run: () => router.push(`/conversation?id=${conversation.id}`),
     }))
-    const docs = q
-      ? documents
-          .filter((doc) => doc.status === 'completed' && fold(doc.filename).includes(q))
-          .slice(0, 5)
-          .map((doc) => ({
-            id: `d-${doc.id}`,
-            group: 'Tài liệu' as const,
-            label: doc.filename,
-            icon: <FileText aria-hidden="true" />,
-            run: () => opener.open(doc),
-          }))
-      : []
     const commands: Option[] = [
       { id: 'new', group: 'Lệnh', label: 'Cuộc trò chuyện mới', keys: `${mod} Shift O`, run: newChat },
-      { id: 'docs', group: 'Lệnh', label: 'Mở Tài liệu', run: () => router.push('/documents') },
       { id: 'sources', group: 'Lệnh', label: 'Bật / tắt panel nguồn', keys: `${mod} .`, run: toggleSources },
       { id: 'sidebar', group: 'Lệnh', label: 'Ẩn / hiện thanh bên', keys: `${mod} B`, run: toggleSidebar },
       { id: 'light', group: 'Lệnh', label: 'Giao diện sáng', run: () => setTheme('light') },
       { id: 'dark', group: 'Lệnh', label: 'Giao diện tối', run: () => setTheme('dark') },
       { id: 'system', group: 'Lệnh', label: 'Giao diện theo hệ thống', run: () => setTheme('system') },
     ]
-    return [...conversations, ...docs, ...commands.filter((command) => !q || fold(command.label).includes(q))]
-  }, [documents, found, mod, newChat, opener, query, recent, router, setTheme, toggleSidebar, toggleSources])
+    return [...conversations, ...commands.filter((command) => !q || fold(command.label).includes(q))]
+  }, [found, mod, newChat, query, recent, router, setTheme, toggleSidebar, toggleSources])
 
   const close = (next: boolean) => {
     setOpen(next)
@@ -157,7 +139,6 @@ export function CommandPalette() {
           </div>
         </DialogContent>
       </Dialog>
-      <DocumentPreviewDialog {...opener.previewProps} />
     </>
   )
 }
