@@ -4,11 +4,11 @@
     python -m kira.capabilities.knowledge.documents.cli purge-user-library --yes
 
 ``reindex`` re-runs the index stage (chunk, embed, write vectors) from the stored DocumentModel of every
-parsed document (completed or failed), so no parsing or OCR happens. ``--recreate`` first drops and recreates the Qdrant
+parsed legal document (completed or failed), so no parsing or OCR happens. ``--recreate`` first drops and recreates the Qdrant
 collection, which is required after the collection layout changes.
 
 ``purge-user-library`` deletes the documents of the removed personal library (every document older than a
-day that no conversation owns) with their files, parsed models and vectors. Back up first: it cannot be undone.
+day that is neither a chat attachment nor in the legal corpus) with their files, parsed models and vectors. Back up first: it cannot be undone.
 """
 
 import argparse

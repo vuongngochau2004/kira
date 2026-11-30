@@ -3,7 +3,8 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, func, or_, select, type_coerce, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
@@ -228,12 +229,13 @@ class DocumentRepository:
         return result.scalar_one_or_none() is not None
 
     async def list_library_documents(self, created_before: datetime) -> list[Document]:
-        """Live documents of the removed personal library: not attached to any conversation."""
+        """Live documents of the removed personal library: neither an attachment nor legal."""
         result = await self.db.execute(
             select(Document)
             .options(noload(Document.chunks))
             .where(
                 Document.conversation_id.is_(None),
+                Document.legal.is_(None),
                 Document.deleted_at.is_(None),
                 Document.created_at < created_before,
             )
@@ -244,17 +246,26 @@ class DocumentRepository:
     async def list_reindexable_documents(
         self, document_id: UUID | None = None
     ) -> list[tuple[UUID, UUID]]:
-        """(document id, owner id) of parsed documents that finished, successfully or not."""
+        """(document id, owner id) of parsed legal documents that finished, successfully or not."""
         query = select(Document.id, Document.user_id).where(
             Document.parser_version.is_not(None),
             Document.status.in_([DocumentStatus.COMPLETED.value, DocumentStatus.FAILED.value]),
             Document.deleted_at.is_(None),
-            Document.conversation_id.is_(None),
+            Document.legal.is_not(None),
         )
         if document_id is not None:
             query = query.where(Document.id == document_id)
         result = await self.db.execute(query.order_by(Document.created_at))
         return [(row[0], row[1]) for row in result.all()]
+
+    async def update_legal(self, document_id: UUID, values: dict) -> None:
+        """Merge ``values`` into the document's legal metadata."""
+        await self.db.execute(
+            update(Document)
+            .where(*_live(document_id), Document.legal.is_not(None))
+            .values(legal=Document.legal.op("||")(type_coerce(values, JSONB)), updated_at=utc_now())
+        )
+        await self.db.commit()
 
     async def record_parse_result(
         self, document_id: UUID, page_count: int, ocr_page_count: int, parser_version: int
