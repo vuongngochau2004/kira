@@ -1,136 +1,473 @@
 {
-  "description": "Golden set v0: 3 documents (digital PDF, DOCX with a table, scanned PDF). See eval/README.md.",
+  "description": "Golden set v1 (legal pilot, DRAFT: needs review by someone with legal expertise before it gates releases). Corpus: Bộ luật Lao động 45/2019/QH14 imported from https://vbpl.vn/van-ban/chi-tiet/139264. See eval/README.md.",
   "questions": [
     {
-      "id": "q01", "kind": "lookup",
-      "question": "Quyết định ban hành Quy định số hóa dữ liệu văn bằng, chứng chỉ của Đại học Đà Nẵng có hiệu lực từ khi nào?",
-      "evidence": [{"file": "doc13.pdf", "page": 1, "contains": "có hiệu lực kể từ ngày ký"}],
-      "answer": "Có hiệu lực kể từ ngày ký."
-    },
-    {
-      "id": "q02", "kind": "lookup",
-      "question": "Quyết định 1280/QĐ-ĐHĐN về số hóa văn bằng, chứng chỉ thay thế quyết định nào?",
-      "evidence": [{"file": "doc13.pdf", "page": 1, "contains": "thay thế Quyết định số 882/QĐ-ĐHĐN"}],
-      "answer": "Quyết định số 882/QĐ-ĐHĐN ngày 05/3/2026 của Giám đốc Đại học Đà Nẵng."
-    },
-    {
-      "id": "q03", "kind": "lookup",
-      "question": "Ai chịu trách nhiệm thi hành quyết định về số hóa dữ liệu văn bằng, chứng chỉ của Đại học Đà Nẵng?",
-      "evidence": [{"file": "doc13.pdf", "page": 1, "contains": "Chánh Văn phòng, Trưởng các ban chức năng có liên quan"}],
-      "answer": "Chánh Văn phòng, Trưởng các ban chức năng có liên quan và Thủ trưởng các đơn vị thuộc và trực thuộc Đại học Đà Nẵng."
-    },
-    {
-      "id": "q04", "kind": "lookup",
-      "question": "Quyết định về số hóa văn bằng, chứng chỉ được ban hành theo đề nghị của ai?",
-      "evidence": [{"file": "doc13.pdf", "page": 1, "contains": "Theo đề nghị của Trưởng ban Ban Đào tạo và Đảm bảo chất lượng giáo dục"}],
-      "answer": "Trưởng ban Ban Đào tạo và Đảm bảo chất lượng giáo dục."
-    },
-    {
-      "id": "q05", "kind": "lookup",
-      "question": "Kế hoạch nào của Bộ Giáo dục và Đào tạo về số hóa văn bằng được dùng làm căn cứ cho quyết định của Đại học Đà Nẵng?",
-      "evidence": [{"file": "doc13.pdf", "page": 1, "contains": "Kế hoạch số 2355/KH-BGDĐT"}],
-      "answer": "Kế hoạch số 2355/KH-BGDĐT ngày 22/12/2025 của Bộ trưởng Bộ Giáo dục và Đào tạo."
-    },
-    {
-      "id": "q06", "kind": "table",
-      "question": "Thủ tục cấp bản sao văn bằng mất bao nhiêu ngày làm việc?",
-      "evidence": [{"file": "quy-trinh-mot-cua.docx", "contains": "Cấp bản sao văn bằng | 3"}],
-      "answer": "3 ngày làm việc."
-    },
-    {
-      "id": "q07", "kind": "followup",
-      "history": [
-        {"role": "user", "content": "Cấp bản sao văn bằng mất bao lâu?"},
-        {"role": "assistant", "content": "Thủ tục cấp bản sao văn bằng mất 3 ngày làm việc [1]."}
-      ],
-      "question": "Còn xác nhận sinh viên thì sao?",
-      "evidence": [{"file": "quy-trinh-mot-cua.docx", "contains": "Xác nhận sinh viên | 1"}],
-      "answer": "1 ngày làm việc."
-    },
-    {
-      "id": "q08", "kind": "lookup",
-      "question": "Bộ phận một cửa tiếp nhận hồ sơ vào những ngày nào?",
-      "evidence": [{"file": "quy-trinh-mot-cua.docx", "contains": "từ thứ Hai đến thứ Sáu"}],
-      "answer": "Trong giờ hành chính, từ thứ Hai đến thứ Sáu."
-    },
-    {
-      "id": "q09", "kind": "lookup",
-      "question": "Ai chịu trách nhiệm thi hành quy trình tiếp nhận hồ sơ một cửa?",
-      "evidence": [{"file": "quy-trinh-mot-cua.docx", "contains": "Trưởng phòng Tổ chức"}],
-      "answer": "Trưởng phòng Tổ chức."
-    },
-    {
-      "id": "q10", "kind": "multi",
-      "question": "Quyết định số hóa văn bằng của Đại học Đà Nẵng có hiệu lực từ khi nào, và thủ tục cấp bản sao văn bằng mất bao nhiêu ngày làm việc?",
+      "id": "q01",
+      "kind": "lookup",
+      "question": "Thời gian thử việc tối đa đối với công việc cần trình độ cao đẳng trở lên là bao lâu?",
       "evidence": [
-        {"file": "doc13.pdf", "page": 1, "contains": "có hiệu lực kể từ ngày ký"},
-        {"file": "quy-trinh-mot-cua.docx", "contains": "Cấp bản sao văn bằng | 3"}
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "Không quá 60 ngày đối với công việc có chức danh nghề nghiệp cần trình độ chuyên môn, kỹ thuật từ cao đẳng trở lên"
+        }
       ],
-      "answer": "Quyết định có hiệu lực kể từ ngày ký; cấp bản sao văn bằng mất 3 ngày làm việc."
+      "answer": "Không quá 60 ngày (Điều 25 khoản 2 Bộ luật Lao động 45/2019/QH14)."
     },
     {
-      "id": "q11", "kind": "followup",
+      "id": "q02",
+      "kind": "lookup",
+      "question": "Người quản lý doanh nghiệp được thử việc tối đa bao nhiêu ngày?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "Không quá 180 ngày đối với công việc của người quản lý doanh nghiệp"
+        }
+      ],
+      "answer": "Không quá 180 ngày (Điều 25 khoản 1)."
+    },
+    {
+      "id": "q03",
+      "kind": "lookup",
+      "question": "Một công việc được thử việc mấy lần?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "chỉ được thử việc một lần đối với một công việc"
+        }
+      ],
+      "answer": "Chỉ được thử việc một lần đối với một công việc (Điều 25)."
+    },
+    {
+      "id": "q04",
+      "kind": "lookup",
+      "question": "Tiền lương trong thời gian thử việc tối thiểu là bao nhiêu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "ít nhất phải bằng 85% mức lương của công việc đó"
+        }
+      ],
+      "answer": "Do hai bên thỏa thuận nhưng ít nhất bằng 85% mức lương của công việc đó (Điều 26)."
+    },
+    {
+      "id": "q05",
+      "kind": "lookup",
+      "question": "Người lao động có hợp đồng không xác định thời hạn muốn nghỉ việc phải báo trước bao nhiêu ngày?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "Ít nhất 45 ngày nếu làm việc theo hợp đồng lao động không xác định thời hạn"
+        }
+      ],
+      "answer": "Ít nhất 45 ngày (Điều 35 khoản 1 điểm a)."
+    },
+    {
+      "id": "q06",
+      "kind": "lookup",
+      "question": "Hợp đồng lao động xác định thời hạn dưới 12 tháng thì người lao động phải báo trước bao lâu khi đơn phương chấm dứt?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "Ít nhất 03 ngày làm việc nếu làm việc theo hợp đồng lao động xác định thời hạn có thời hạn dưới 12 tháng"
+        }
+      ],
+      "answer": "Ít nhất 03 ngày làm việc (Điều 35 khoản 1 điểm c)."
+    },
+    {
+      "id": "q07",
+      "kind": "lookup",
+      "question": "Người lao động không được trả đủ lương có được nghỉ việc mà không cần báo trước không?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "Không được trả đủ lương hoặc trả lương không đúng thời hạn"
+        }
+      ],
+      "answer": "Có, trừ trường hợp quy định tại khoản 4 Điều 97 (Điều 35 khoản 2 điểm b)."
+    },
+    {
+      "id": "q08",
+      "kind": "lookup",
+      "question": "Hợp đồng lao động xác định thời hạn được ký tối đa bao lâu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "trong thời gian không quá 36 tháng kể từ thời điểm có hiệu lực của hợp đồng"
+        }
+      ],
+      "answer": "Không quá 36 tháng kể từ thời điểm hợp đồng có hiệu lực (Điều 20 khoản 1 điểm b)."
+    },
+    {
+      "id": "q09",
+      "kind": "lookup",
+      "question": "Hợp đồng xác định thời hạn hết hạn, người lao động vẫn làm việc mà sau 30 ngày hai bên không ký hợp đồng mới thì sao?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "trở thành hợp đồng lao động không xác định thời hạn"
+        }
+      ],
+      "answer": "Hợp đồng đã giao kết trở thành hợp đồng lao động không xác định thời hạn (Điều 20 khoản 2 điểm b)."
+    },
+    {
+      "id": "q10",
+      "kind": "lookup",
+      "question": "Mức trợ cấp thôi việc được tính thế nào cho mỗi năm làm việc?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "mỗi năm làm việc được trợ cấp một nửa tháng tiền lương"
+        }
+      ],
+      "answer": "Mỗi năm làm việc được trợ cấp một nửa tháng tiền lương (Điều 46 khoản 1)."
+    },
+    {
+      "id": "q11",
+      "kind": "lookup",
+      "question": "Tiền lương để tính trợ cấp thôi việc là tiền lương nào?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "tiền lương bình quân của 06 tháng liền kề theo hợp đồng lao động trước khi người lao động thôi việc"
+        }
+      ],
+      "answer": "Tiền lương bình quân của 06 tháng liền kề theo hợp đồng lao động trước khi thôi việc (Điều 46 khoản 3)."
+    },
+    {
+      "id": "q12",
+      "kind": "lookup",
+      "question": "Sau khi chấm dứt hợp đồng lao động, hai bên phải thanh toán các khoản tiền trong thời hạn bao lâu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "Trong thời hạn 14 ngày làm việc kể từ ngày chấm dứt hợp đồng lao động"
+        }
+      ],
+      "answer": "Trong 14 ngày làm việc, một số trường hợp được kéo dài nhưng không quá 30 ngày (Điều 48 khoản 1)."
+    },
+    {
+      "id": "q13",
+      "kind": "lookup",
+      "question": "Người hưởng lương theo tháng được trả lương mấy lần một tháng?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "được trả một tháng một lần hoặc nửa tháng một lần"
+        }
+      ],
+      "answer": "Một tháng một lần hoặc nửa tháng một lần (Điều 97 khoản 2)."
+    },
+    {
+      "id": "q14",
+      "kind": "lookup",
+      "question": "Vì lý do bất khả kháng, người sử dụng lao động được chậm trả lương tối đa bao lâu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "không thể trả lương đúng hạn thì không được chậm quá 30 ngày"
+        }
+      ],
+      "answer": "Không được chậm quá 30 ngày; chậm từ 15 ngày trở lên phải đền bù tiền lãi (Điều 97 khoản 4)."
+    },
+    {
+      "id": "q15",
+      "kind": "lookup",
+      "question": "Làm thêm giờ vào ngày thường được trả lương ít nhất bao nhiêu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "Vào ngày thường, ít nhất bằng 150%"
+        }
+      ],
+      "answer": "Ít nhất bằng 150% (Điều 98 khoản 1 điểm a)."
+    },
+    {
+      "id": "q16",
+      "kind": "lookup",
+      "question": "Làm thêm giờ vào ngày lễ, tết được trả lương ít nhất bao nhiêu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "ít nhất bằng 300% chưa kể tiền lương ngày lễ, tết"
+        }
+      ],
+      "answer": "Ít nhất bằng 300%, chưa kể tiền lương ngày lễ, tết đối với người hưởng lương ngày (Điều 98 khoản 1 điểm c)."
+    },
+    {
+      "id": "q17",
+      "kind": "lookup",
+      "question": "Người lao động làm việc vào ban đêm được trả thêm bao nhiêu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "được trả thêm ít nhất bằng 30% tiền lương"
+        }
+      ],
+      "answer": "Ít nhất bằng 30% tiền lương của ngày làm việc bình thường (Điều 98 khoản 2)."
+    },
+    {
+      "id": "q18",
+      "kind": "lookup",
+      "question": "Thời giờ làm việc bình thường tối đa là bao nhiêu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "không quá 08 giờ trong 01 ngày và không quá 48 giờ trong 01 tuần"
+        }
+      ],
+      "answer": "Không quá 08 giờ/ngày và 48 giờ/tuần (Điều 105 khoản 1)."
+    },
+    {
+      "id": "q19",
+      "kind": "multi",
+      "question": "Một năm người lao động được làm thêm tối đa bao nhiêu giờ, ngành dệt may có được làm nhiều hơn không?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "không quá 200 giờ trong 01 năm"
+        },
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "không quá 300 giờ trong 01 năm"
+        }
+      ],
+      "answer": "Thông thường không quá 200 giờ/năm (Điều 107 khoản 2 điểm c); ngành dệt, may và một số ngành khác được tới 300 giờ/năm (Điều 107 khoản 3)."
+    },
+    {
+      "id": "q20",
+      "kind": "lookup",
+      "question": "Số giờ làm thêm trong một tháng tối đa là bao nhiêu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "không quá 40 giờ trong 01 tháng"
+        }
+      ],
+      "answer": "Không quá 40 giờ trong 01 tháng (Điều 107 khoản 2 điểm b)."
+    },
+    {
+      "id": "q21",
+      "kind": "lookup",
+      "question": "Làm việc 8 tiếng ban ngày thì được nghỉ giữa giờ bao lâu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "nghỉ giữa giờ ít nhất 30 phút liên tục"
+        }
+      ],
+      "answer": "Ít nhất 30 phút liên tục; làm ban đêm ít nhất 45 phút (Điều 109 khoản 1)."
+    },
+    {
+      "id": "q22",
+      "kind": "lookup",
+      "question": "Mỗi tuần người lao động được nghỉ ít nhất bao lâu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "người lao động được nghỉ ít nhất 24 giờ liên tục"
+        }
+      ],
+      "answer": "Ít nhất 24 giờ liên tục (Điều 111 khoản 1)."
+    },
+    {
+      "id": "q23",
+      "kind": "lookup",
+      "question": "Tết Âm lịch người lao động được nghỉ mấy ngày hưởng nguyên lương?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "Tết Âm lịch: 05 ngày"
+        }
+      ],
+      "answer": "05 ngày (Điều 112 khoản 1 điểm b)."
+    },
+    {
+      "id": "q24",
+      "kind": "lookup",
+      "question": "Dịp Quốc khánh người lao động được nghỉ mấy ngày?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "Quốc khánh: 02 ngày"
+        }
+      ],
+      "answer": "02 ngày: ngày 02/9 và 01 ngày liền kề trước hoặc sau (Điều 112 khoản 1 điểm đ)."
+    },
+    {
+      "id": "q25",
+      "kind": "lookup",
+      "question": "Người làm việc đủ 12 tháng trong điều kiện bình thường được nghỉ phép năm bao nhiêu ngày?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "12 ngày làm việc đối với người làm công việc trong điều kiện bình thường"
+        }
+      ],
+      "answer": "12 ngày làm việc (Điều 113 khoản 1 điểm a)."
+    },
+    {
+      "id": "q26",
+      "kind": "lookup",
+      "question": "Người lao động kết hôn được nghỉ mấy ngày hưởng nguyên lương?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "Kết hôn: nghỉ 03 ngày"
+        }
+      ],
+      "answer": "03 ngày (Điều 115 khoản 1 điểm a)."
+    },
+    {
+      "id": "q27",
+      "kind": "lookup",
+      "question": "Ông nội của người lao động mất thì người lao động được nghỉ thế nào?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "nghỉ không hưởng lương 01 ngày"
+        }
+      ],
+      "answer": "Được nghỉ không hưởng lương 01 ngày và phải thông báo với người sử dụng lao động (Điều 115 khoản 2)."
+    },
+    {
+      "id": "q28",
+      "kind": "lookup",
+      "question": "Lao động nữ được nghỉ thai sản bao lâu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "nghỉ thai sản trước và sau khi sinh con là 06 tháng"
+        }
+      ],
+      "answer": "06 tháng; thời gian nghỉ trước khi sinh không quá 02 tháng (Điều 139 khoản 1)."
+    },
+    {
+      "id": "q29",
+      "kind": "followup",
+      "question": "Nếu sinh đôi thì sao?",
       "history": [
-        {"role": "user", "content": "Quyết định 1280/QĐ-ĐHĐN có hiệu lực khi nào?"},
-        {"role": "assistant", "content": "Quyết định có hiệu lực kể từ ngày ký [1]."}
+        {
+          "role": "user",
+          "content": "Lao động nữ được nghỉ thai sản bao lâu?"
+        },
+        {
+          "role": "assistant",
+          "content": "Lao động nữ được nghỉ thai sản trước và sau khi sinh con là 06 tháng (Điều 139 Bộ luật Lao động 45/2019/QH14)."
+        }
       ],
-      "question": "Nó thay thế văn bản nào?",
-      "evidence": [{"file": "doc13.pdf", "page": 1, "contains": "thay thế Quyết định số 882/QĐ-ĐHĐN"}],
-      "answer": "Quyết định số 882/QĐ-ĐHĐN ngày 05/3/2026."
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "cứ mỗi con, người mẹ được nghỉ thêm 01 tháng"
+        }
+      ],
+      "answer": "Từ con thứ 02 trở đi, mỗi con được nghỉ thêm 01 tháng (Điều 139 khoản 1)."
     },
     {
-      "id": "q12", "kind": "lookup",
-      "question": "Số điện thoại đường dây nóng tiếp nhận thông tin về hành vi nhũng nhiễu, gây phiền hà của Bộ Giáo dục và Đào tạo là gì?",
-      "evidence": [{"file": "doc04.pdf", "page": 1, "contains": "38621002"}],
-      "answer": "024.38621002, tiếp nhận trong giờ hành chính."
-    },
-    {
-      "id": "q13", "kind": "lookup",
-      "question": "Địa chỉ hộp thư điện tử tiếp nhận thông tin về hành vi nhũng nhiễu, gây phiền hà cho người dân của Bộ Giáo dục và Đào tạo là gì?",
-      "evidence": [{"file": "doc04.pdf", "page": 1, "contains": "duongdaynongct10.2019@moet.gov.vn"}],
-      "answer": "duongdaynongct10.2019@moet.gov.vn"
-    },
-    {
-      "id": "q14", "kind": "table",
-      "question": "Địa chỉ email của Vụ Giáo dục Đại học thuộc Bộ Giáo dục và Đào tạo là gì?",
-      "evidence": [{"file": "doc04.pdf", "page": 3, "contains": "vugddh@moet.gov.vn"}],
-      "answer": "vugddh@moet.gov.vn"
-    },
-    {
-      "id": "q15", "kind": "lookup",
-      "question": "Quyết định 2140/QĐ-BGDĐT về công khai đường dây nóng có hiệu lực từ khi nào?",
-      "evidence": [{"file": "doc04.pdf", "page": 2, "contains": "có hiệu lực kể từ ngày ký"}],
-      "answer": "Có hiệu lực kể từ ngày ký (ngày 15/08/2024)."
-    },
-    {
-      "id": "q16", "kind": "lookup",
-      "question": "Đơn vị nào chủ trì tham mưu soạn thảo Quy chế hoạt động đường dây nóng tiếp nhận thông tin về hành vi nhũng nhiễu của Bộ Giáo dục và Đào tạo?",
-      "evidence": [{"file": "doc04.pdf", "page": 1, "contains": "Thanh tra Bộ Giáo dục và Đào tạo chủ trì"}],
-      "answer": "Thanh tra Bộ Giáo dục và Đào tạo chủ trì, phối hợp với các đơn vị thuộc Bộ."
-    },
-    {
-      "id": "q17", "kind": "no_answer",
-      "question": "Học phí đại học chính quy năm 2026 là bao nhiêu?"
-    },
-    {
-      "id": "q18", "kind": "no_answer",
-      "question": "Viên chức được nghỉ phép năm bao nhiêu ngày?"
-    },
-    {
-      "id": "q19", "kind": "no_answer",
-      "question": "Ai là Hiệu trưởng Trường Đại học Bách khoa?"
-    },
-    {
-      "id": "q20", "kind": "no_answer",
-      "question": "Thủ tục cấp bản chính bằng tốt nghiệp mất bao nhiêu ngày làm việc?"
-    },
-    {
-      "id": "q21", "kind": "no_answer",
+      "id": "q30",
+      "kind": "followup",
+      "question": "Còn tiền lương thử việc thì sao?",
       "history": [
-        {"role": "user", "content": "Cấp bản sao văn bằng mất bao lâu?"},
-        {"role": "assistant", "content": "Thủ tục cấp bản sao văn bằng mất 3 ngày làm việc [1]."}
+        {
+          "role": "user",
+          "content": "Thời gian thử việc tối đa với công việc cần trình độ cao đẳng là bao lâu?"
+        },
+        {
+          "role": "assistant",
+          "content": "Không quá 60 ngày (Điều 25 khoản 2 Bộ luật Lao động 45/2019/QH14)."
+        }
       ],
-      "question": "Còn cấp lại thẻ sinh viên thì sao?"
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "ít nhất phải bằng 85% mức lương của công việc đó"
+        }
+      ],
+      "answer": "Ít nhất bằng 85% mức lương của công việc đó (Điều 26)."
+    },
+    {
+      "id": "q31",
+      "kind": "lookup",
+      "question": "Tuổi nghỉ hưu của lao động nam trong điều kiện bình thường sẽ tăng đến bao nhiêu và vào năm nào?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "đủ 62 tuổi đối với lao động nam vào năm 2028"
+        }
+      ],
+      "answer": "Đủ 62 tuổi vào năm 2028 (Điều 169 khoản 2)."
+    },
+    {
+      "id": "q32",
+      "kind": "lookup",
+      "question": "Bộ luật Lao động 45/2019/QH14 có hiệu lực từ ngày nào?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "có hiệu lực thi hành từ ngày 01 tháng 01 năm 2021"
+        }
+      ],
+      "answer": "Từ ngày 01/01/2021 (Điều 220 khoản 1)."
+    },
+    {
+      "id": "q33",
+      "kind": "lookup",
+      "question": "Bộ luật Lao động 2019 làm hết hiệu lực văn bản nào?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "Bộ luật Lao động số 10/2012/QH13 hết hiệu lực thi hành"
+        }
+      ],
+      "answer": "Bộ luật Lao động số 10/2012/QH13 (Điều 220 khoản 1)."
+    },
+    {
+      "id": "q34",
+      "kind": "lookup",
+      "question": "Một người có được ký hợp đồng lao động với nhiều công ty cùng lúc không?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "có thể giao kết nhiều hợp đồng lao động với nhiều người sử dụng lao động"
+        }
+      ],
+      "answer": "Có, nhưng phải bảo đảm thực hiện đầy đủ các nội dung đã giao kết (Điều 19 khoản 1)."
+    },
+    {
+      "id": "q35",
+      "kind": "multi",
+      "question": "Làm thêm giờ vào ngày nghỉ hằng tuần được trả ít nhất bao nhiêu, và mỗi tuần người lao động được nghỉ ít nhất bao lâu?",
+      "evidence": [
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "Vào ngày nghỉ hằng tuần, ít nhất bằng 200%"
+        },
+        {
+          "file": "45/2019/QH14.html",
+          "contains": "người lao động được nghỉ ít nhất 24 giờ liên tục"
+        }
+      ],
+      "answer": "Ít nhất 200% (Điều 98 khoản 1 điểm b); mỗi tuần nghỉ ít nhất 24 giờ liên tục (Điều 111 khoản 1)."
+    },
+    {
+      "id": "q36",
+      "kind": "no_answer",
+      "question": "Mức phạt khi xe máy vượt đèn đỏ là bao nhiêu?"
+    },
+    {
+      "id": "q37",
+      "kind": "no_answer",
+      "question": "Mức giảm trừ gia cảnh cho bản thân người nộp thuế thu nhập cá nhân là bao nhiêu một tháng?"
+    },
+    {
+      "id": "q38",
+      "kind": "no_answer",
+      "question": "Lệ phí cấp giấy chứng nhận quyền sử dụng đất lần đầu là bao nhiêu?"
+    },
+    {
+      "id": "q39",
+      "kind": "no_answer",
+      "question": "Thời hạn bảo hành nhà ở xây mới là bao lâu?"
     }
   ]
 }

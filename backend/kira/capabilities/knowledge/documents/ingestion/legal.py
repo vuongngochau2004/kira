@@ -20,6 +20,9 @@ _PAGE_MARKER = re.compile(r"^\s*<!--\s*page\s+(\d+)\s*-->\s*$", re.IGNORECASE)
 _CHAPTER = re.compile(
     _PREFIX + r"Chương\s+([IVXLCDM]+|\d+)\b\s*[.:-]?\s*(.*?)" + _SUFFIX, re.IGNORECASE
 )
+_SECTION = re.compile(
+    _PREFIX + r"Mục\s+([IVXLCDM]+|\d+)\b\s*[.:-]?\s*(.*?)" + _SUFFIX, re.IGNORECASE
+)
 _ARTICLE = re.compile(_PREFIX + r"Điều\s+(\d+[a-zđ]?)\s*[.:]\s*(.*?)" + _SUFFIX, re.IGNORECASE)
 _APPENDIX = re.compile(_PREFIX + r"Phụ\s*lục\b", re.IGNORECASE)
 _CLAUSE = re.compile(r"^\s*(\d+)\s*\.\s+\S")
@@ -47,6 +50,7 @@ class Provision:
     label: str
     heading: str
     chapter: str | None
+    section: str | None  # "Mục 3. ..." inside the chapter
     text: str
     page: int | None
     parent: str | None
@@ -66,6 +70,7 @@ class _Builder:
     label: str
     heading: str
     chapter: str | None
+    section: str | None
     page: int | None
     parent: str | None
     lines: list[str] = field(default_factory=list)
@@ -78,6 +83,7 @@ class _Builder:
             self.label,
             self.heading,
             self.chapter,
+            self.section,
             text,
             self.page,
             self.parent,
@@ -113,6 +119,7 @@ class _Parser:
         self.preamble: list[str] = []
         self.page: int | None = None
         self.chapter: str | None = None
+        self.section: str | None = None
         self.awaiting_chapter_title = False
         self.in_appendix = False
         self.article: _Builder | None = None
@@ -150,7 +157,13 @@ class _Parser:
         if chapter:
             title = chapter.group(2).strip()
             self.chapter = f"Chương {chapter.group(1).upper()}" + (f". {title}" if title else "")
+            self.section = None
             self.awaiting_chapter_title = not title
+            return True
+        section = _SECTION.match(line)
+        if section:
+            title = section.group(2).strip()
+            self.section = f"Mục {section.group(1).upper()}" + (f". {title}" if title else "")
             return True
         article = _ARTICLE.match(line)
         if article:
@@ -200,8 +213,9 @@ class _Parser:
             self.warn(DUPLICATE_PROVISION_WARNING)
             return None
         chapter = parent.chapter if parent else self.chapter
+        section = parent.section if parent else self.section
         builder = _Builder(
-            key, level, label, heading, chapter, self.page, parent.key if parent else None
+            key, level, label, heading, chapter, section, self.page, parent.key if parent else None
         )
         builder.lines.append(first_line)
         self.builders[key] = builder
@@ -276,7 +290,7 @@ def legal_chunks(
 ) -> tuple[list[Chunk], list[str]]:
     """One chunk per Điều; a longer article is split by Khoản, each led by the article heading.
 
-    Returns the chunks and the parser warnings. Chunk ``heading_path`` is [chapter, article label and
+    Returns the chunks and the parser warnings. Chunk ``heading_path`` is [chapter, section, article and
     heading] and, for a clause chunk, the clause label; the provision key goes into ``provision``.
     """
     structure = parse_legal_structure(model_text(model))
@@ -284,7 +298,9 @@ def legal_chunks(
     chunks: list[Chunk] = []
     articles = [item for item in structure.provisions if item.level is ProvisionLevel.ARTICLE]
     for section, article in enumerate(articles):
-        article_path = [p for p in (article.chapter, article.text.splitlines()[0]) if p]
+        article_path = [
+            p for p in (article.chapter, article.section, article.text.splitlines()[0]) if p
+        ]
         text = _full_text(article, children)
         clauses = children.get(article.key, [])
         if estimate_tokens(text) <= max_tokens or not clauses:

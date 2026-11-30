@@ -3,7 +3,8 @@
     python -m kira.evaluation.cli --golden ../eval/golden.json --user eval@example.org \\
         [--only q01,q02] [--no-judge] [--out results.json]
 
-The golden set's documents must already be uploaded and processed for that user (see eval/README.md).
+The golden set's documents must already be in the legal corpus (imported by an admin, see eval/README.md);
+the questions are asked as that user.
 Questions run one after another. Exit code: 0 when every gated metric meets its target, 1 when one misses
 it, 2 when the run could not start.
 """
@@ -25,28 +26,28 @@ from kira.evaluation.knowledge.report import render, summarize
 from kira.evaluation.knowledge.runner import EvalRunner
 
 
-async def _user_files(email: str) -> tuple[UUID, set[str]] | None:
+async def _corpus_files(email: str) -> tuple[UUID, set[str]] | None:
+    """The asking user's id and the file names of the processed legal-corpus documents."""
     async with async_session_factory() as session:
         user = await SqlAlchemyUserAccountRepository(session).get_by_email(email)
         if user is None:
             return None
-        documents, _ = await document_repository(session).list_documents(
-            user.id, status=DocumentStatus.COMPLETED.value, limit=10_000
-        )
-    return user.id, {document.filename for document in documents}
+        documents = await document_repository(session).list_legal()
+    completed = DocumentStatus.COMPLETED.value
+    return user.id, {document.filename for document in documents if document.status == completed}
 
 
 async def evaluate(
     questions: list[GoldenQuestion], email: str, judge: bool, out: Path | None, chat: bool = False
 ) -> int:
-    found = await _user_files(email)
+    found = await _corpus_files(email)
     if found is None:
-        print(f"No user {email}; register it and upload the golden set documents first")
+        print(f"No user {email}; register it first")
         return 2
     user_id, files = found
     missing = sorted(set().union(*(q.files for q in questions)) - files)
     if missing:
-        print(f"Not processed for {email} (their questions will score 0): {', '.join(missing)}")
+        print(f"Not in the legal corpus (their questions will score 0): {', '.join(missing)}")
 
     service = chat_service("user", None) if chat else answer_service()
     runner = EvalRunner(service, AnswerJudge(get_llm()) if judge else None)
@@ -72,7 +73,7 @@ async def evaluate(
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m kira.evaluation.cli")
     parser.add_argument("--golden", type=Path, required=True, help="golden set JSON file")
-    parser.add_argument("--user", required=True, help="email of the user owning the documents")
+    parser.add_argument("--user", required=True, help="email of the user who asks the questions")
     parser.add_argument("--only", help="comma-separated question ids")
     parser.add_argument("--no-judge", action="store_true", help="skip the LLM correctness judge")
     parser.add_argument("--out", type=Path, help="write metrics and per-question results as JSON")

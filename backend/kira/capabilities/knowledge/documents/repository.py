@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select, type_coerce, update
+from sqlalchemy import delete, or_, select, type_coerce, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
@@ -120,29 +120,6 @@ class DocumentRepository:
             .order_by(Document.created_at)
         )
         return list(result.scalars())
-
-    async def list_documents(
-        self, user_id: UUID, status: str | None = None, limit: int = 100, offset: int = 0
-    ) -> tuple[list[Document], int]:
-        """A page of the user's documents, newest first, and the total count."""
-        filters = [
-            Document.user_id == user_id,
-            Document.deleted_at.is_(None),
-            Document.conversation_id.is_(None),
-        ]
-        if status is not None:
-            filters.append(Document.status == status)
-        total = (
-            await self.db.execute(select(func.count()).select_from(Document).where(*filters))
-        ).scalar_one()
-        rows = await self.db.execute(
-            select(Document)
-            .where(*filters)
-            .order_by(Document.created_at.desc(), Document.id)
-            .limit(limit)
-            .offset(offset)
-        )
-        return list(rows.scalars().all()), total
 
     async def update_document_status(
         self,
