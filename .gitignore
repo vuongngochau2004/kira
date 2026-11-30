@@ -91,3 +91,6 @@ reports/
 eval/results.json
 eval/documents/*
 !eval/documents/quy-trinh-mot-cua.docx
+
+# Local app logs (make start)
+backend/logs/

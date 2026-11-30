@@ -246,6 +246,8 @@ make install-backend   # cd backend && uv sync --extra dev
 make dev-backend       # python -m kira.main (from backend/)
 make dev-worker        # celery -A kira.worker.celery_app worker
 make dev-frontend      # next dev on :3001
+make start / stop / status / logs   # backend + worker + frontend in the background, logs in backend/logs/
+make logs-rotate / logs-clean      # archive logs > LOG_MAX_MB (10); delete archives > LOG_RETENTION_DAYS (14)
 make install-ocr / dev-ocr   # OCR server on :8889 (ocr/)
 make db-migrate        # alembic upgrade head
 make db-revision MSG="add column x"
@@ -263,7 +265,7 @@ Run `make eval-docs` before and after any change to ingestion, retrieval or prom
 
 Package managers: backend uses uv locally (`uv sync --extra dev`) but CI installs with `pip install -e ".[dev]"`;
 the venv may be `backend/.venv` or the repo-root `.venv` (the Makefile picks whichever exists). Frontend uses
-npm (`package-lock.json`; CI runs `npm ci --legacy-peer-deps`, Node 20). OCR uses `uv run --extra dev`.
+npm (`package-lock.json`; CI runs `npm ci --legacy-peer-deps`, Node 22). OCR uses `uv run --extra dev`.
 The repo-root `src/`, `tests/`, `uv.lock` are untracked pre-rebuild leftovers - ignore them.
 
 Running one test:
@@ -289,7 +291,12 @@ ruff check kira tests
 ruff format --check kira tests
 mypy kira
 pytest -m "not integration"
+# Harness integration tests that CI runs without Docker services:
+pytest -q tests/integration/test_agent_harness.py tests/integration/test_mcp_chat_harness.py
 ```
+
+CI also builds `backend/Dockerfile` and checks inside the image that `mcp` and `deepseek_harness` import and that
+the `documents` plugin is authorized for role `user`.
 
 OCR (from `ocr/`): `ruff check .`, `ruff format --check .`, `pytest` (or `make lint-ocr test-ocr`).
 

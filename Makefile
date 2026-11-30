@@ -5,7 +5,8 @@ SHELL := /bin/bash
         db-migrate db-revision test test-backend test-integration test-frontend lint lint-backend \
         lint-frontend format format-backend format-frontend clean clean-backend clean-frontend \
         build build-frontend up down setup eval-docs \
-        dev-ocr install-ocr test-ocr lint-ocr
+        dev-ocr install-ocr test-ocr lint-ocr \
+        start stop restart status logs logs-rotate logs-clean
 
 # Default target
 .DEFAULT_GOAL := help
@@ -23,6 +24,7 @@ BACKEND_VENV_CANDIDATES := $(BACKEND_DIR)/.venv .venv
 BACKEND_VENV_PYTHONS := $(wildcard $(addsuffix /bin/python,$(BACKEND_VENV_CANDIDATES)))
 BACKEND_VENV := $(abspath $(or $(patsubst %/bin/python,%,$(firstword $(BACKEND_VENV_PYTHONS))),$(BACKEND_DIR)/.venv))
 BACKEND_PYTHON := "$(BACKEND_VENV)/bin/python"
+STACK := BACKEND_PYTHON=$(BACKEND_PYTHON) scripts/local-stack.sh
 
 # Ports
 BACKEND_PORT := 8006
@@ -41,7 +43,7 @@ help: ## Show this help message
 dev: ## Start both backend and frontend (requires tmux)
 	@echo "$(BLUE)Starting KIRA...$(NC)"
 	@tmux new-session -d -s kira -n backend 'cd $(BACKEND_DIR) && $(BACKEND_PYTHON) -m kira.main'
-	@tmux new-window -t kira:1 -n worker 'cd $(BACKEND_DIR) && $(BACKEND_PYTHON) -m celery -A kira.worker.celery_app worker --loglevel=info --concurrency=$${CELERY_WORKER_CONCURRENCY:-1}'
+	@tmux new-window -t kira:1 -n worker 'cd $(BACKEND_DIR) && $(BACKEND_PYTHON) -m celery -A kira.worker.celery_app worker --loglevel=info --pool=solo'
 	@tmux new-window -t kira:2 -n frontend "cd $(FRONTEND_DIR) && npm run dev"
 	@tmux attach-session -t kira
 	@echo "$(GREEN)Both services started in tmux session 'kira'$(NC)"
@@ -52,7 +54,7 @@ dev-backend: ## Start backend only
 
 dev-worker: ## Start Celery document worker
 	@echo "$(BLUE)Starting Celery worker...$(NC)"
-	@cd $(BACKEND_DIR) && $(BACKEND_PYTHON) -m celery -A kira.worker.celery_app worker --loglevel=info --concurrency=$${CELERY_WORKER_CONCURRENCY:-1}
+	@cd $(BACKEND_DIR) && $(BACKEND_PYTHON) -m celery -A kira.worker.celery_app worker --loglevel=info --pool=solo
 
 dev-ocr: ## Start the OCR server on :8889 without Docker, test page at / (OCR_DEVICE=cpu without a GPU)
 	@echo "$(BLUE)Starting OCR server on port 8889...$(NC)"
@@ -61,6 +63,29 @@ dev-ocr: ## Start the OCR server on :8889 without Docker, test page at / (OCR_DE
 dev-frontend: ## Start frontend only
 	@echo "$(BLUE)Starting frontend on port $(FRONTEND_PORT)...$(NC)"
 	@cd $(FRONTEND_DIR) && npm run dev
+
+##@ Background app (logs in backend/logs/)
+
+start: ## Start backend, worker and frontend in the background, logging to backend/logs/
+	@$(STACK) start
+
+stop: ## Stop the background app
+	@$(STACK) stop
+
+restart: ## Restart the background app
+	@$(STACK) restart
+
+status: ## Show which background services are running
+	@$(STACK) status
+
+logs: ## Follow the background app logs
+	@tail -n 50 -F backend/logs/backend.log backend/logs/worker.log backend/logs/frontend.log
+
+logs-rotate: ## Archive logs over LOG_MAX_MB (default 10) into backend/logs/archive/
+	@$(STACK) rotate
+
+logs-clean: ## Delete archived logs older than LOG_RETENTION_DAYS (default 14)
+	@$(STACK) clean
 
 ##@ Infrastructure
 
