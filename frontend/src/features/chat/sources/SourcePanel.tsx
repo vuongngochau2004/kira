@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
+import { provisionLabel } from '@/features/chat/legal-citation'
 import { CitationPagePreview } from '@/features/chat/sources/CitationPagePreview'
 import { readableExcerpt } from '@/features/chat/sources/excerpt'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
@@ -18,7 +19,8 @@ function SourceCard({ source, active, onOpen }: { source: Source; active: boolea
   useEffect(() => {
     if (active) ref.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
   }, [active])
-  const isPdf = fileExtension(source.title) === 'pdf'
+  const legal = source.legal
+  const provision = legal ? provisionLabel(legal.provision) : ''
 
   return (
     <article
@@ -35,12 +37,19 @@ function SourceCard({ source, active, onOpen }: { source: Source; active: boolea
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={source.title}>{source.title}</span>
         {source.page !== undefined && <span className="shrink-0 font-mono text-[11px] text-muted-foreground">trang {source.page}</span>}
       </header>
+      {legal && (
+        <p className="flex flex-wrap items-center gap-x-2 text-[12px]">
+          {provision && <span className="font-medium">{provision}</span>}
+          <span className="font-mono text-muted-foreground">{legal.documentNumber}</span>
+          {legal.status && <span className="rounded border px-1.5 text-[11px] text-muted-foreground">{legal.status}</span>}
+        </p>
+      )}
       {source.headingPath.length > 0 && (
         <p className="truncate text-[12px] text-muted-foreground" title={source.headingPath.join(' › ')}>
           {source.headingPath.join(' › ')}
         </p>
       )}
-      {isPdf && source.document_id && (
+      {source.isPdf && source.document_id && (
         <CitationPagePreview documentId={source.document_id} page={source.page} boxes={source.boxes} />
       )}
       {source.snippet.trim() && (
@@ -48,7 +57,11 @@ function SourceCard({ source, active, onOpen }: { source: Source; active: boolea
           {readableExcerpt(source.snippet)}
         </p>
       )}
-      {source.document_id && (
+      {legal?.url ? (
+        <a href={legal.url} target="_blank" rel="noreferrer" className="text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+          Xem văn bản trên vbpl.vn
+        </a>
+      ) : source.document_id && (
         <button type="button" onClick={onOpen} className="text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
           Mở tài liệu
         </button>
