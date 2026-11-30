@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 DENSE = "dense"
 SPARSE = "sparse"
 _KEYWORD_FIELDS = ("user_id", "document_id")
+_BOOL_FIELDS = ("legal", "in_force")
 
 
 class CollectionSchemaError(RuntimeError):
@@ -45,23 +46,13 @@ class ScoredChunk:
     payload: dict[str, Any]
 
 
-def _search_filter(
-    user_id: UUID | str, document_id: UUID | str | None, document_ids: list[UUID] | None = None
-) -> models.Filter:
-    conditions = [models.FieldCondition(key="user_id", match=models.MatchValue(value=str(user_id)))]
-    if document_id is not None:
-        conditions.append(
-            models.FieldCondition(
-                key="document_id", match=models.MatchValue(value=str(document_id))
-            )
-        )
-    if document_ids:
-        conditions.append(
-            models.FieldCondition(
-                key="document_id", match=models.MatchAny(any=[str(item) for item in document_ids])
-            )
-        )
-    return models.Filter(must=conditions)
+# Search reads only the shared legal corpus, and only documents that are still (partly) in force.
+_LEGAL_IN_FORCE = models.Filter(
+    must=[
+        models.FieldCondition(key="legal", match=models.MatchValue(value=True)),
+        models.FieldCondition(key="in_force", match=models.MatchValue(value=True)),
+    ]
+)
 
 
 class QdrantVectorStore:
@@ -85,6 +76,7 @@ class QdrantVectorStore:
             return
         if await self._client.collection_exists(self._collection):
             await self._check_schema()
+            await self._index_legal_fields()  # collections created before the legal corpus
         else:
             await self._create()
         self._ready = True
@@ -108,7 +100,14 @@ class QdrantVectorStore:
             await self._client.create_payload_index(
                 self._collection, field_name=name, field_schema=models.PayloadSchemaType.KEYWORD
             )
+        await self._index_legal_fields()
         logger.info("Created Qdrant collection %s", self._collection)
+
+    async def _index_legal_fields(self) -> None:
+        for name in _BOOL_FIELDS:  # creating an existing index is a no-op
+            await self._client.create_payload_index(
+                self._collection, field_name=name, field_schema=models.PayloadSchemaType.BOOL
+            )
 
     async def _check_schema(self) -> None:
         params = (await self._client.get_collection(self._collection)).config.params
@@ -152,19 +151,27 @@ class QdrantVectorStore:
             ),
         )
 
-    async def hybrid_search(
-        self,
-        dense: list[float],
-        sparse: SparseVector,
-        user_id: UUID | str,
-        limit: int,
-        prefetch_limit: int,
-        document_id: UUID | str | None = None,
-        document_ids: list[UUID] | None = None,
-    ) -> list[ScoredChunk]:
-        """Fuse dense and sparse candidates for an owner and optional document."""
+    async def set_payload(self, document_id: UUID | str, values: dict[str, Any]) -> None:
+        """Change payload fields of every chunk of a document, e.g. after its validity changed."""
         await self.ensure_collection()
-        scope = _search_filter(user_id, document_id, document_ids)
+        await self._client.set_payload(
+            self._collection,
+            payload=values,
+            points=models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="document_id", match=models.MatchValue(value=str(document_id))
+                    )
+                ]
+            ),
+        )
+
+    async def hybrid_search(
+        self, dense: list[float], sparse: SparseVector, limit: int, prefetch_limit: int
+    ) -> list[ScoredChunk]:
+        """Fuse dense and sparse candidates from the legal documents in force."""
+        await self.ensure_collection()
+        scope = _LEGAL_IN_FORCE
         prefetch = [models.Prefetch(query=dense, using=DENSE, limit=prefetch_limit, filter=scope)]
         if sparse.indices:
             prefetch.append(

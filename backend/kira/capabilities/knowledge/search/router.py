@@ -1,4 +1,4 @@
-"""Search endpoint: hybrid retrieval over the current user's documents."""
+"""Search endpoint: hybrid retrieval over the shared legal corpus."""
 
 from dataclasses import asdict
 
@@ -21,5 +21,5 @@ async def search_documents(
     _: None = Depends(limit_search),
 ) -> dict:
     """Best-matching chunks with filename, pages and heading path for citations."""
-    hits = await search_service().execute(request.query, current_user.id, limit=request.limit)
+    hits = await search_service().execute(request.query, limit=request.limit)
     return {"query": request.query, "hits": [asdict(hit) for hit in hits]}

@@ -41,6 +41,11 @@ def test_cited_sources_are_returned_with_their_number() -> None:
         "text": "Nội dung 2",
         "score": 0.9,
         "boxes": [{"page": 2, "bbox": [1.0, 2.0, 3.0, 4.0]}],
+        "document_number": "",
+        "title": "",
+        "provision": "",
+        "status_name": "",
+        "source_url": "",
     }
 
 

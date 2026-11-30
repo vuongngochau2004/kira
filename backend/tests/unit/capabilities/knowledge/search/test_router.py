@@ -15,8 +15,8 @@ class FakeSearch:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
 
-    async def execute(self, query: str, user_id: uuid.UUID, limit: int = 8) -> list[SearchHit]:
-        self.calls.append((query, user_id, limit))
+    async def execute(self, query: str, limit: int = 8) -> list[SearchHit]:
+        self.calls.append((query, limit))
         return [
             SearchHit(
                 id="p1",
@@ -43,7 +43,7 @@ def _client(fake: FakeSearch, monkeypatch) -> TestClient:
     return TestClient(app)
 
 
-def test_search_returns_hits_for_the_current_user(monkeypatch) -> None:
+def test_search_returns_corpus_hits_to_a_signed_in_user(monkeypatch) -> None:
     fake = FakeSearch()
 
     response = _client(fake, monkeypatch).post("/search", json={"query": "thời hạn", "limit": 3})
@@ -52,7 +52,7 @@ def test_search_returns_hits_for_the_current_user(monkeypatch) -> None:
     body = response.json()
     assert body["hits"][0]["filename"] == "quy-che.pdf"
     assert body["hits"][0]["page_start"] == 2
-    assert fake.calls == [("thời hạn", USER.id, 3)]
+    assert fake.calls == [("thời hạn", 3)]
 
 
 def test_search_rejects_an_empty_query(monkeypatch) -> None:
