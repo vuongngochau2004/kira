@@ -4,7 +4,6 @@ import { useRef, useState } from 'react'
 import { FileText, Paperclip, X } from 'lucide-react'
 import { documentsAPI, type Document } from '@/features/documents/api'
 import { UPLOAD_ACCEPT, UPLOAD_TYPES, uploadProblem } from '@/features/documents/file-types'
-import { isBusy, processingLabel } from '@/features/documents/status'
 import type { DiagramParent } from '@/features/chat/types'
 
 export const MAX_SELECTED_DOCUMENTS = 5
@@ -31,7 +30,6 @@ export function SelectedSources({ selected, parent, disabled, onRemove, onRemove
           <FileText className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <div className="min-w-0 py-1.5">
             <p className="max-w-52 truncate text-sm font-medium" title={item.filename}>{item.filename}</p>
-            {isBusy(item) && <p className="text-xs text-muted-foreground">{processingLabel(item)}</p>}
           </div>
           <button type="button" disabled={disabled} aria-label={`Bỏ chọn ${item.filename}`} onClick={() => onRemove(item.id)} className={removeButton}>
             <X className="size-4" aria-hidden="true" />

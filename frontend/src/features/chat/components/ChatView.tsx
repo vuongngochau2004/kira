@@ -14,12 +14,10 @@ import { useChatScroll } from '@/features/chat/hooks/use-chat-scroll'
 import { useConversations } from '@/features/chat/hooks/use-conversations'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
 import type { ChatSelection, DiagramParent, Message } from '@/features/chat/types'
-import { documentsAPI, type Document } from '@/features/documents/api'
-import { isBusy } from '@/features/documents/status'
+import type { Document } from '@/features/documents/api'
 import { useModKey } from '@/lib/use-mod-key'
 
 const COPIED_FEEDBACK_MS = 1600
-const ATTACHMENT_POLL_MS = 3000
 
 interface ChatViewProps {
   messages: Message[]
@@ -98,16 +96,6 @@ export function ChatView({
       setUploadPending(false)
     }
   }, [activeConversationId])
-  // Attachments are read once parsed: refresh the chips of files still being read.
-  const busyIds = selectedDocuments.filter(isBusy).map((item) => item.id).join(',')
-  useEffect(() => {
-    if (!busyIds) return
-    const timer = window.setInterval(async () => {
-      const fresh = await Promise.all(busyIds.split(',').map((id) => documentsAPI.get(id).catch(() => null)))
-      setSelectedDocuments((current) => current.map((item) => fresh.find((doc) => doc?.id === item.id) ?? item))
-    }, ATTACHMENT_POLL_MS)
-    return () => window.clearInterval(timer)
-  }, [busyIds])
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const messagesContainerRef = useRef<HTMLDivElement>(null)

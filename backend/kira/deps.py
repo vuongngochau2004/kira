@@ -43,6 +43,7 @@ from kira.capabilities.knowledge.documents.reading import (
     StoredReading,
     ensure_readable,
     load_stored_model,
+    wait_until_read,
 )
 from kira.capabilities.knowledge.documents.repository import DocumentRepository
 from kira.capabilities.knowledge.documents.upload import UploadDocument
@@ -302,11 +303,14 @@ async def chat_turn_scope(
         parents, more = await diagram_candidates(db, user_id, conversation_id, selected_parent)
         messages = await get_recent_owned_messages(conversation_id, user_id, db)
 
-    async def lookup(ids: list[UUID]) -> dict[UUID, Document]:
+    async def fetch(ids: list[UUID]) -> dict[UUID, Document]:
         async with sessions() as session:
             return await document_repository(session).get_owned_read_sources(
                 user_id, ids, conversation_id
             )
+
+    async def lookup(ids: list[UUID]) -> dict[UUID, Document]:
+        return await wait_until_read(fetch, ids)
 
     async def load(document: Document) -> StoredReading:
         return await load_stored_model(get_storage(), document, max_bytes=MAX_MODEL_BYTES)

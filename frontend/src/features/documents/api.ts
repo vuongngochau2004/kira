@@ -1,5 +1,5 @@
-/** Chat attachment API: upload, status, page images and the original file. */
-import { API_BASE, ApiError, fetchAPI } from '@/lib/api/http'
+/** Chat attachment API: upload, page images and the original file. */
+import { API_BASE, ApiError } from '@/lib/api/http'
 
 export interface Document {
   id: string
@@ -20,7 +20,6 @@ export interface Document {
 }
 
 export const documentsAPI = {
-  get: (id: string) => fetchAPI<Document>(`/api/v1/documents/${id}`),
 
   /** Upload one attachment; without a conversation it is bound by the first turn that uses it. */
   upload: async (file: File, conversationId?: string | null, signal?: AbortSignal): Promise<Document> => {
