@@ -17,6 +17,7 @@ import { CONVERSATIONS_KEY } from '@/features/chat/hooks/use-conversations'
 import { useConversationStore } from '@/features/chat/stores/conversation-store'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
 import { createStreamingStateBuilder, ensureFlatSources, type RawCitationItem } from '@/features/chat/streaming'
+import { readAttachments, readSteps, type Attachment } from '@/features/chat/turn-trace'
 import { createUUID } from '@/lib/utils/uuid'
 import type { ChatSelection, ChatSubmission, Message } from '@/features/chat/types'
 
@@ -29,6 +30,8 @@ type PendingTurn = {
   content: string
   submission: ChatSubmission
   conversationId: string | null
+  /** The files sent with the question, shown on it */
+  attachments: Attachment[]
 }
 
 function streamErrorMessage(data: unknown): string {
@@ -54,10 +57,12 @@ function waitForNextPaint(): Promise<void> {
   return new Promise((resolve) => window.requestAnimationFrame(() => resolve()))
 }
 
-function newTurn(content: string, optimistic: boolean, turnId: string): [Message, Message] {
+function newTurn({ content, attachments, submission }: PendingTurn, optimistic: boolean): [Message, Message] {
   const now = Date.now()
+  const turnId = submission.client_turn_id
   const user: Message = {
     id: `user-${turnId}`, role: 'user', content, timestamp: new Date(now), unsaved: true, isOptimistic: optimistic,
+    ...(attachments.length ? { attachments } : {}),
   }
   const assistant: Message = {
     id: `assistant-${turnId}`, role: 'assistant', content: '', timestamp: new Date(now),
@@ -68,10 +73,15 @@ function newTurn(content: string, optimistic: boolean, turnId: string): [Message
 
 function savedMessage(msg: ConversationMessage, conversationId: string): Message {
   const base = { id: msg.id, content: msg.content || '', timestamp: new Date(msg.created_at), isStreaming: false }
-  if (msg.role !== 'assistant') return { ...base, role: 'user' }
+  if (msg.role !== 'assistant') {
+    const attachments = readAttachments(msg.metadata?.attachments)
+    return { ...base, role: 'user', ...(attachments.length ? { attachments } : {}) }
+  }
+  const steps = readSteps(msg.metadata?.steps)
   return {
     ...base,
     role: 'assistant',
+    ...(steps.length ? { steps } : {}),
     savedConversationId: conversationId,
     parts: readAnswerParts(msg.metadata?.parts_version, msg.metadata?.parts, base.content),
     sources: ensureFlatSources(msg.sources as RawCitationItem[] | undefined),
@@ -160,6 +170,7 @@ export function useChat() {
           content: state.content,
           parts: state.parts,
           toolLabel: state.toolLabel,
+          steps: state.steps.length ? state.steps : undefined,
           sources: state.sources.length > 0 ? [...state.sources] : undefined,
           streamingState: state.status,
           isStreaming: !['complete', 'stopped', 'error'].includes(state.status),
@@ -237,7 +248,7 @@ export function useChat() {
   }, [activeConversationId, mounted, isAuthenticated, cleanup, resetSources])
 
   const sendFirstQuestion = useCallback(async (turn: PendingTurn) => {
-    const [user, assistant] = newTurn(turn.content, true, turn.submission.client_turn_id)
+    const [user, assistant] = newTurn(turn, true)
     assistantMsgIdRef.current = assistant.id
     firstQuestionPendingRef.current = true
     setIsLoading(true)
@@ -274,18 +285,19 @@ export function useChat() {
       return
     }
     cleanup()
-    const [user, assistant] = newTurn(turn.content, false, turn.submission.client_turn_id)
+    const [user, assistant] = newTurn(turn, false)
     setMessages((prev) => [...prev.filter((item) => item.id !== user.id && item.id !== assistant.id), user, assistant])
     await streamAnswer(turn, turn.conversationId, user.id, assistant.id)
   }, [activeConversationId, cleanup, isCreatingConversation, isLoading, sendFirstQuestion, streamAnswer])
 
-  const sendMessage = useCallback(async (raw: string, selection?: ChatSelection) => {
+  const sendMessage = useCallback(async (raw: string, selection?: ChatSelection, attachments: Attachment[] = []) => {
     const content = raw.trim()
     if (!content) return
     await sendTurn({
       content,
       conversationId: activeConversationId,
       submission: { ...selection, client_turn_id: createUUID() },
+      attachments,
     })
   }, [activeConversationId, sendTurn])
 

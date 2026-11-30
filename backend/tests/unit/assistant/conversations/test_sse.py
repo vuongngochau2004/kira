@@ -142,3 +142,28 @@ async def test_typed_result_is_published_only_after_save(monkeypatch) -> None:
         "citations",
         "done",
     ]
+
+
+async def test_steps_stream_live_and_attachments_are_saved_on_the_question(monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+
+    from kira.assistant.conversations.turns import TurnKey
+
+    step = AnswerEvent("step", {"index": 0, "label": "Đọc tài liệu", "state": "running"})
+    save = AsyncMock(return_value=(CONVERSATION, MESSAGE))
+    monkeypatch.setattr(sse, "save_streamed_messages", save)
+    monkeypatch.setattr(sse, "load_conversation_history", AsyncMock(return_value=[]))
+    attachments = [{"id": "d1", "filename": "quy-trinh.md", "file_type": "md"}]
+    key = TurnKey(MESSAGE, "digest")
+    stream = sse.stream_chat_events(
+        "q",
+        USER,
+        CONVERSATION,
+        None,
+        FakeAnswer([step, *EVENTS]),
+        key=key,
+        attachments=attachments,
+    )
+    assert _events([await anext(stream)])[0] == {"type": "step", "data": step.data}
+    assert [e["type"] for e in _events([line async for line in stream])][-1] == "done"
+    assert save.await_args.kwargs["user_metadata"] == {"attachments": attachments}

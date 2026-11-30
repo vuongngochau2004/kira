@@ -86,7 +86,10 @@ it('attaches several files to the conversation and sends them as the turn docume
     expect(screen.getByRole('button', { name: 'Bỏ chọn a.pdf' })).toBeVisible()
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'So sánh hai tệp' } })
     fireEvent.click(screen.getByRole('button', { name: 'Gửi câu hỏi' }))
-    expect(send).toHaveBeenCalledWith('So sánh hai tệp', { document_ids: ['a.pdf-id', 'b.pdf-id'] })
+    expect(send).toHaveBeenCalledWith('So sánh hai tệp', { document_ids: ['a.pdf-id', 'b.pdf-id'] }, [
+      { id: 'a.pdf-id', filename: 'a.pdf', file_type: 'pdf' },
+      { id: 'b.pdf-id', filename: 'b.pdf', file_type: 'pdf' },
+    ])
     expect(upload.mock.calls.map((call) => call[1])).toEqual(['conversation-1', 'conversation-1'])
   } finally {
     useAuthStore.setState({ user: null })

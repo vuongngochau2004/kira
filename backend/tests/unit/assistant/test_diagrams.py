@@ -109,6 +109,10 @@ async def test_native_diagram_is_admitted_only_after_full_read():
             assert denied["status"] == "missing"
             first = await call("documents__read_document", {})
             assert first["context"]["read_ref"] is None
+            assert scope.read_problem == (
+                "Chưa đọc hết Quy trình.pdf (dừng ở trang 1/2), "
+                "nên chưa dùng được toàn bộ tài liệu."
+            )
             invalid = await call(diagrams.CREATE, APPROVAL)
             assert invalid["status"] == "clarification"
             last = await call(
@@ -135,6 +139,11 @@ async def test_native_diagram_is_admitted_only_after_full_read():
     [part] = result["parts"]
     assert part["diagram"]["source_refs"][0]["document_id"] == str(file_id)
     assert part["diagram"]["graph"]["edges"][-1]["from"] == "review"
+    assert [(step["state"], step["detail"]) for step in result["steps"][1:4]] == [
+        ("done", "Quy trình.pdf · trang 1/2 · còn tiếp"),
+        ("failed", "Hãy khai báo rõ nguồn hoặc phiên bản cha của sơ đồ."),
+        ("done", "Quy trình.pdf · trang 1–2/2"),
+    ]
 
 
 async def test_explicit_parent_is_loaded_exactly_and_children_do_not_replace_it():

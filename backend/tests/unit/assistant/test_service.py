@@ -218,3 +218,52 @@ async def test_large_remote_catalog_keeps_local_tools_and_dispatch_matches_adver
     )
     events = [event async for event in agent.stream("?", uuid4(), [])]
     assert events[-1].data["answer"] == "Office policy"
+
+
+async def test_each_tool_call_is_a_step_the_user_can_follow():
+    async def documents(*_):
+        return Part(plugin="documents", text="Quy chế [1]", citations=[{"number": 1}])
+
+    async def weather(*_):
+        return Part(plugin="weather", status="clarification", text="Bạn cần thời tiết ngày nào?")
+
+    class Runtime:
+        async def run(self, question, history, tools, call):
+            await call("documents", {"query": "chi phí"})
+            await call("weather", {"query": "Huế"})
+            await call("weather", {"unexpected": "value"})
+            return ""
+
+    registry = Registry([plug("documents", documents, label="Tra cứu"), plug("weather", weather)])
+    events = [e async for e in AgentChat(registry, Runtime()).stream("q", uuid4(), [])]
+    steps = [e.data for e in events if e.kind == "step"]
+    assert [(s["index"], s["state"]) for s in steps] == [
+        (0, "running"),
+        (0, "done"),
+        (1, "running"),
+        (1, "failed"),
+        (2, "failed"),
+    ]
+    assert events[-1].data["metadata"]["steps"] == [
+        {"label": "Tra cứu", "state": "done", "detail": "1 nguồn"},
+        {"label": "weather", "state": "failed", "detail": "Bạn cần thời tiết ngày nào?"},
+        {"label": "weather", "state": "failed", "detail": "Gọi sai tham số, đang thử lại"},
+    ]
+
+
+async def test_a_turn_that_called_tools_but_showed_nothing_says_so_instead_of_failing():
+    async def context(*_):
+        return Part(plugin="reader", text="Đã đọc.", context_data={"filename": "a.md"})
+
+    class Runtime:
+        async def run(self, question, history, tools, call):
+            await call("reader", {"query": "a"})
+            return ""
+
+    service = AgentChat(Registry([plug("reader", context, label="Đọc tài liệu")]), Runtime())
+    final = [e async for e in service.stream("q", uuid4(), [])][-1].data
+    [part] = final["metadata"]["parts"]
+    assert part["status"] == "unavailable" and "dừng lại trước khi tạo kết quả" in part["text"]
+    assert final["metadata"]["steps"] == [
+        {"label": "Đọc tài liệu", "state": "done", "detail": "a.md"}
+    ]

@@ -14,7 +14,7 @@ from kira.assistant.conversations.repository import (
     get_recent_owned_messages,
     title_new_conversation,
 )
-from kira.db.models import Message
+from kira.db.models import Document, Message
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,15 @@ def message_history(messages: list[Message]) -> list[dict[str, str]]:
     return [
         dict(turn)
         for turn in bound_history([{"role": msg.role, "content": msg.content} for msg in messages])
+    ]
+
+
+def attachment_metadata(documents: dict[uuid.UUID, Document], ids: list[uuid.UUID]) -> list[dict]:
+    """The files sent with a question, saved on it so the conversation shows them again."""
+    return [
+        {"id": str(key), "filename": documents[key].filename, "file_type": documents[key].file_type}
+        for key in dict.fromkeys(ids)
+        if key in documents
     ]
 
 
@@ -82,6 +91,7 @@ async def save_streamed_messages(
     db: AsyncSession,
     *,
     message_id: uuid.UUID | None = None,
+    user_metadata: dict | None = None,
 ) -> tuple[uuid.UUID, uuid.UUID]:
     """Save user and assistant messages from streaming session.
 
@@ -111,6 +121,7 @@ async def save_streamed_messages(
         conversation_id=conv_id,
         role="user",
         content=query,
+        metadata=user_metadata,
         db=db,
         commit=False,
     )

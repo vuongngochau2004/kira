@@ -6,12 +6,12 @@ import { preparedActionSchema, type PreparedAction } from '@/features/chat/answe
 
 /** Event types of `POST /api/v1/chat/stream` (backend `chat/sse.py`) */
 export interface SSEChunk {
-  type: 'status' | 'token' | 'parts' | 'citations' | 'done' | 'error'
+  type: 'status' | 'step' | 'token' | 'parts' | 'citations' | 'done' | 'error'
   data: unknown
 }
 
 const sseChunkSchema = z.object({
-  type: z.enum(['status', 'token', 'parts', 'citations', 'done', 'error']),
+  type: z.enum(['status', 'step', 'token', 'parts', 'citations', 'done', 'error']),
   data: z.unknown().optional(),
 })
 

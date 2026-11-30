@@ -42,12 +42,23 @@ interface RawSourceItem {
   [key: string]: unknown
 }
 
+/** A file shown whole in the panel: an attachment or a cited document. */
+export interface PanelDocument {
+  id: string
+  filename: string
+  file_type: string
+}
+
 interface SourcesState {
   sources: SourceItem[]
+  /** When set, the panel shows this file instead of the source list */
+  document: PanelDocument | null
   conversationId: string | null
   isOpen: boolean
   activeSourceId: string | null
   openSource: (rawSources: RawSourceItem[], index: number) => void
+  openDocument: (document: PanelDocument) => void
+  closeDocument: () => void
   replaceForConversation: (conversationId: string | null, rawSources: RawSourceItem[]) => void
   setIsOpen: (isOpen: boolean) => void
   toggleOpen: () => void
@@ -83,14 +94,19 @@ const sameSources = (left: SourceItem[], right: SourceItem[]): boolean =>
 
 export const useSourcesStore = create<SourcesState>((set) => ({
   sources: [],
+  document: null,
   conversationId: null,
   isOpen: false,
   activeSourceId: null,
 
   openSource: (rawSources, index) => {
     const sources = mapSources(rawSources)
-    set({ sources, activeSourceId: sources[index]?.id ?? null, isOpen: true })
+    set({ sources, document: null, activeSourceId: sources[index]?.id ?? null, isOpen: true })
   },
+
+  openDocument: (document) => set({ document, isOpen: true }),
+
+  closeDocument: () => set({ document: null }),
 
   replaceForConversation: (conversationId, rawSources) =>
     set((state) => {
@@ -100,7 +116,8 @@ export const useSourcesStore = create<SourcesState>((set) => ({
       if (state.conversationId === conversationId && state.activeSourceId === activeSourceId && sameSources(state.sources, sources)) {
         return state
       }
-      return { conversationId, sources, activeSourceId }
+      const document = state.conversationId === conversationId ? state.document : null
+      return { conversationId, sources, activeSourceId, document }
     }),
 
   setIsOpen: (isOpen) => set({ isOpen }),
@@ -109,9 +126,9 @@ export const useSourcesStore = create<SourcesState>((set) => ({
 
   reset: () =>
     set((state) => {
-      if (state.sources.length === 0 && state.conversationId === null && !state.isOpen && state.activeSourceId === null) {
+      if (state.sources.length === 0 && state.conversationId === null && !state.isOpen && state.activeSourceId === null && state.document === null) {
         return state
       }
-      return { sources: [], conversationId: null, isOpen: false, activeSourceId: null }
+      return { sources: [], document: null, conversationId: null, isOpen: false, activeSourceId: null }
     }),
 }))

@@ -239,6 +239,22 @@ async def get_document_page_image(
     )
 
 
+@router.get("/{document_id}/text")
+async def get_document_text(
+    document_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
+    """The parsed document as Markdown; 409 while it is still being read."""
+    try:
+        markdown = await document_pages_service(db).text(document_id, current_user.id)
+    except DocumentNotFoundError as exc:
+        raise _not_found() from exc
+    except PageNotAvailableError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Tài liệu đang được đọc.") from exc
+    return {"markdown": markdown}
+
+
 @router.get("/{document_id}/download")
 async def download_document_file(
     document_id: uuid.UUID,

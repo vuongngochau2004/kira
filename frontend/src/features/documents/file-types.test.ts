@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fileExtension, opensAsDownload, uploadProblem } from '@/features/documents/file-types'
+import { fileExtension, uploadProblem } from '@/features/documents/file-types'
 
 describe('upload rules', () => {
   it('accepts only the types and size the backend ingests', () => {
@@ -15,7 +15,5 @@ describe('file helpers', () => {
   it('formats and parses', () => {
     expect(fileExtension('a.b.DOCX')).toBe('docx')
     expect(fileExtension('README')).toBe('')
-    expect(opensAsDownload('DOCX')).toBe(true)
-    expect(opensAsDownload('pdf')).toBe(false)
   })
 })

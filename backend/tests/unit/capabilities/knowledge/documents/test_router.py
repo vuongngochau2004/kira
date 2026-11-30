@@ -32,6 +32,11 @@ class FakePages:
     async def original(self, document_id: uuid.UUID, user_id: uuid.UUID) -> StoredFile:
         return StoredFile("Quyết định 1280.pdf", b"%PDF", "application/pdf")
 
+    async def text(self, document_id: uuid.UUID, user_id: uuid.UUID) -> str:
+        if document_id != DOC:
+            raise PageNotAvailableError("document has not been parsed")
+        return "# Quy trình"
+
 
 class FakeLifecycle:
     def __init__(self, error: Exception | None = None) -> None:
@@ -203,3 +208,13 @@ def test_upload_attaches_files_only_to_an_owned_conversation(monkeypatch) -> Non
     assert refused.status_code == 404
     assert accepted.status_code == 201 and accepted.json()["conversation_id"] == str(owned)
     assert [call["conversation_id"] for call in upload.calls] == [owned]
+
+
+def test_text_is_markdown_and_a_document_being_read_is_409(monkeypatch) -> None:
+    client, _ = _client(monkeypatch)
+
+    response = client.get(f"/documents/{DOC}/text")
+    pending = client.get(f"/documents/{uuid.uuid4()}/text")
+
+    assert response.status_code == 200 and response.json() == {"markdown": "# Quy trình"}
+    assert pending.status_code == 409

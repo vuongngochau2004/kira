@@ -23,9 +23,15 @@ from kira.assistant.harness.runtime import (
 )
 from kira.assistant.registry import Plugin, Registry
 from kira.assistant.schemas import Part, TurnContext
-from kira.assistant.scope import TurnScope
+from kira.assistant.scope import TurnScope, describe_read
 
 logger = logging.getLogger(__name__)
+
+INVALID_ARGUMENTS = "Gọi sai tham số, đang thử lại"
+STOPPED = (
+    "Chưa hoàn tất yêu cầu: mô hình dừng lại trước khi tạo kết quả. "
+    "Xem các bước đã thực hiện ở trên, rồi thử lại hoặc nói rõ hơn điều bạn cần."
+)
 
 
 def _assemble(parts: list[Part]) -> tuple[list[dict], list[dict], str]:
@@ -73,6 +79,17 @@ def _failed_diagram_outline(arguments: dict) -> str:
     return "\n".join(f"- {label}" for label in labels)
 
 
+def _step_detail(part: Part) -> str:
+    """One line on what a tool call returned, for the user following the turn."""
+    if part.status != "success":
+        return part.text[:200]
+    if part.context_data is not None:
+        return describe_read(part.context_data)
+    if part.diagram_result is not None:
+        return part.diagram_result.graph.title
+    return f"{len(part.citations)} nguồn" if part.citations else ""
+
+
 def _context_available(kind: str, scope: TurnScope) -> bool:
     if kind == "diagram":
         return bool(scope.parents)
@@ -95,6 +112,8 @@ class TurnTools:
         self.context, self.max_calls, self.progress = context, max_calls, progress
         self.calls = 0
         self.draft_outline = ""
+        # What each tool call did, streamed as `step` events and saved with the answer.
+        self.steps: list[dict] = []
         self.results: list[Part | None] = []
         self.replies: dict[tuple[str, str], asyncio.Future[dict]] = {}
 
@@ -118,6 +137,16 @@ class TurnTools:
             specs.append(spec)
             self.allowed[plugin.name] = plugin
         return specs
+
+    def _step(self, plugin: Plugin, state: str, detail: str = "", index: int | None = None) -> int:
+        entry = {"label": plugin.label or plugin.name, "state": state, "detail": detail}
+        if index is None:
+            index = len(self.steps)
+            self.steps.append(entry)
+        else:
+            self.steps[index] = entry
+        self.progress.put_nowait(AnswerEvent("step", {"index": index, **entry}))
+        return index
 
     @staticmethod
     def _spec(plugin: Plugin) -> dict:
@@ -153,8 +182,10 @@ class TurnTools:
             error = exc.errors(include_input=False, include_context=False, include_url=False)[0]
             location = ".".join(map(str, error["loc"]))
             message = f"{location}: {error['msg']}" if location else error["msg"]
+            self._step(plugin, "failed", INVALID_ARGUMENTS)
             return {"status": "invalid_arguments", "message": message[:250]}
         except ValueError:
+            self._step(plugin, "failed", INVALID_ARGUMENTS)
             return {"status": "invalid_arguments", "message": "Check the advertised schema."}
 
         key = (
@@ -172,11 +203,15 @@ class TurnTools:
         self.progress.put_nowait(
             AnswerEvent("status", {"stage": "tool", "label": plugin.label or name})
         )
+        step = self._step(plugin, "running")
         try:
             part = await self._execute(plugin, args, basis)
         except asyncio.CancelledError:
             reply.cancel()
             raise
+        self._step(
+            plugin, "done" if part.status == "success" else "failed", _step_detail(part), step
+        )
         receipt: dict
         if part.context_data is not None or part.status == "clarification" and plugin.diagram_basis:
             receipt = {"status": part.status, "context": part.context_data, "message": part.text}
@@ -320,8 +355,11 @@ class AgentChat:
                     text=f"Chưa tạo được sơ đồ hoàn chỉnh.\nDàn ý từ lượt này\n{tools.draft_outline}",
                 )
             )
+        if not parts and tools.calls:
+            # The saved steps show how far the turn got; say that it stopped instead of failing.
+            parts.append(Part(plugin="agent", status="unavailable", format="text", text=STOPPED))
         if not parts:
-            if not direct.strip() or tools.calls:
+            if not direct.strip():
                 raise RuntimeError("Agent returned no usable result")
             parts.append(Part(plugin="agent", text=direct.strip()))
         display, citations, answer = _assemble(parts)
@@ -333,7 +371,7 @@ class AgentChat:
             {
                 "answer": answer,
                 "citations": citations,
-                "metadata": {"parts_version": version, "parts": display},
+                "metadata": {"parts_version": version, "parts": display, "steps": tools.steps},
                 "sources": [hit for p in parts for hit in p.evidence],
             },
         )

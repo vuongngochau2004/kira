@@ -204,8 +204,10 @@ POST /api/v1/chat/stream -> conversations/router.py (conversation ownership) -> 
      -> no eligible source: fixed "not found" text, no answer-generation call
      -> LLM stream with numbered sources -> citations.check_citations keeps only valid [n] markers
   -> AgentChat assembles canonical answer parts
-  -> SSE: status{stage} -> token{text}* -> parts{version,parts} -> citations{citations[number,...]} -> done{conversation_id,message_id}
-     (or error{message}); messages are saved only when the answer completed
+  -> SSE: status{stage} + step{index,label,state,detail}* -> token{text}* -> parts{version,parts}
+     -> citations{citations[number,...]} -> done{conversation_id,message_id}
+     (or error{message}); messages are saved only when the answer completed, the answer with its
+     `steps` (one per tool call) and the question with its `attachments`
 ```
 
 The frontend turns `[n]` into a button for the citation with `number == n` (`StreamingText.linkCitations`).
@@ -214,7 +216,8 @@ Citations carry `boxes` (page + bbox in PDF points); the source panel shows the 
 Legal citations also carry `document_number`, `provision` (e.g. `D35.K2`), `status_name` and `source_url`; the
 panel shows "Điều 35 khoản 2 · 45/2019/QH14 · validity" with a vbpl.vn link and answers get the fixed
 reference-only note (`features/chat/legal-citation.ts`). Attachments: `GET /{id}/pages` (per-page OCR info),
-`POST /{id}/process` (parse again).
+`GET /{id}/text` (parsed Markdown, 409 while reading), `POST /{id}/process` (parse again). A question shows its
+attachments; clicking one opens it in the side panel (`sources/DocumentView.tsx`).
 
 ### Harness chat
 

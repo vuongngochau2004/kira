@@ -6,7 +6,9 @@ import { IconButton } from '@/components/ui/icon-button'
 import type { AnswerPart } from '@/features/chat/answer-parts'
 import { ActionPreview } from '@/features/chat/components/ActionPreview'
 import { DiagramPreview } from '@/features/chat/components/DiagramPreview'
+import { MessageAttachments } from '@/features/chat/components/MessageAttachments'
 import { StreamingText } from '@/features/chat/components/StreamingText'
+import { TurnSteps } from '@/features/chat/components/TurnSteps'
 import { LEGAL_DISCLAIMER } from '@/features/chat/legal-citation'
 import type { ChatSource, DiagramParent, Message } from '@/features/chat/types'
 import { cn } from '@/lib/utils'
@@ -14,6 +16,8 @@ import { cn } from '@/lib/utils'
 function streamLabel(message: Message): string | null {
   if (message.streamingState === 'stopped') return 'Đã dừng. Bản nháp chưa được lưu.'
   if (!message.isStreaming) return null
+  // A running step already says what is happening.
+  if (message.steps?.some((step) => step.state === 'running')) return null
   if (message.streamingState === 'tool') return message.toolLabel || 'Đang xử lý yêu cầu…'
   if (message.streamingState === 'generating') return 'Đang soạn câu trả lời…'
   if (message.streamingState === 'retrieving') return 'Đang tìm trong tài liệu…'
@@ -98,6 +102,7 @@ export const MessageRow = memo(({ message, isLoading, answerPending = false, cop
         data-message-role="user"
         className={cn('group/message flex flex-col items-end gap-1', message.isOptimistic && 'opacity-70')}
       >
+        {message.attachments && <MessageAttachments attachments={message.attachments} />}
         <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[20px] bg-muted px-4 py-3 text-[15px] leading-relaxed">
           {message.content}
         </div>
@@ -119,6 +124,7 @@ export const MessageRow = memo(({ message, isLoading, answerPending = false, cop
   const streaming = message.isStreaming ?? isLoading
   return (
     <div data-message-id={message.id} data-message-role="assistant" className="group/message flex flex-col gap-1.5">
+      {message.steps && <TurnSteps key={message.isStreaming ? 'live' : 'done'} steps={message.steps} live={Boolean(message.isStreaming)} />}
       {label && (
         <div role="status" aria-live="polite" className="flex items-center gap-2 text-[13px] text-muted-foreground">
           {message.isStreaming && <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-foreground" />}

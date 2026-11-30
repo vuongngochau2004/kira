@@ -1,5 +1,5 @@
-/** Chat attachment API: upload, page images and the original file. */
-import { API_BASE, ApiError } from '@/lib/api/http'
+/** Chat attachment API: upload, page images, parsed text and the original file. */
+import { API_BASE, ApiError, fetchAPI } from '@/lib/api/http'
 
 export interface Document {
   id: string
@@ -46,6 +46,9 @@ export const documentsAPI = {
   /** PNG of a PDF page; a bbox in PDF points times `zoom` is its position in pixels. */
   getPageImageUrl: (id: string, page: number, zoom: number): string =>
     `${API_BASE}/api/v1/documents/${id}/pages/${page}/image?zoom=${zoom}`,
+
+  /** The parsed document as Markdown; 409 while it is still being read. */
+  getText: (id: string) => fetchAPI<{ markdown: string }>(`/api/v1/documents/${id}/text`),
 
   getDownloadUrl: (id: string): string => {
     // No token needed - httpOnly cookies are sent automatically

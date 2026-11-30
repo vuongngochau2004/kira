@@ -96,3 +96,12 @@ def test_standalone_clarification_displays_only_the_question_but_keeps_requested
     assert answer == "Bạn muốn tra thành phố nào?"
     example = '{"kind":"forecast","remaining":"example field"}'
     assert runtime._completion(example, 0) == example
+
+
+def test_a_trailing_envelope_after_prose_is_never_shown_raw():
+    prose = "Bạn muốn tôi vẽ quy trình của tài liệu này phải không?"
+    envelope = '{"kind":"clarification","remaining":"Bạn muốn tôi đọc tài liệu {tên} không?"}'
+    assert runtime._completion(f"{prose}\n\n{envelope}", 0) == prose
+    notice = runtime._completion(f"{prose}\n\n{envelope}", 1)
+    assert isinstance(notice, RemainingNotice) and notice.status == "clarification"
+    assert notice == "Bạn muốn tôi đọc tài liệu {tên} không?"

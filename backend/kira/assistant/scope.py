@@ -16,6 +16,26 @@ TURN_CONTEXT_CHARS = 18000
 MAX_READ_RANGES = 8
 
 
+UNIT_NAMES = {"page": "trang", "block": "đoạn"}
+
+
+def describe_read(payload: dict) -> str:
+    """One line on a read batch: which file, how far, and whether it goes on."""
+    span = payload.get("range") or {}
+    unit = UNIT_NAMES.get(span.get("unit"), "vị trí")
+    locations = [entry["location"] for entry in payload.get("entries", [])]
+    text = str(payload.get("filename", ""))
+    if locations:
+        first, last = locations[0], locations[-1]
+        reached = f"{first}–{last}" if first != last else str(first)
+        text += f" · {unit} {reached}/{span.get('end')}"
+    if payload.get("next_cursor"):
+        text += " · còn tiếp"
+    if payload.get("missing_page_count"):
+        text += f" · thiếu {payload['missing_page_count']} trang"
+    return text
+
+
 @dataclass
 class OrderedRead:
     document: Document
@@ -206,7 +226,12 @@ class TurnScope:
             pages = ", ".join(map(str, state.gaps[:10]))
             self._read_problem = f"Chưa đọc đủ tài liệu. Thiếu nội dung ở trang {pages}."
         elif remaining:
-            self._read_problem = "Chưa đọc hết phạm vi tài liệu đã chọn."
+            span = state.source.range
+            self._read_problem = (
+                f"Chưa đọc hết {state.document.filename} (dừng ở {UNIT_NAMES[span.unit]} "
+                f"{state.entries[state.index].location}/{span.end}), "
+                "nên chưa dùng được toàn bộ tài liệu."
+            )
         elif all(read.exposed for read in self._reads.values()):
             self._read_problem = None
         return payload

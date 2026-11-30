@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kira.assistant.actions.service import DecisionError, decide_action
+from kira.assistant.conversations.messages import attachment_metadata
 from kira.assistant.conversations.repository import (
     DEFAULT_TITLE,
     create_conversation,
@@ -78,6 +79,7 @@ async def chat_stream(
             chat_service(current_user.role, conversation_id),
             scope=scope,
             key=key,
+            attachments=attachment_metadata(scope.selected_documents, request.document_ids),
         )
     )
 

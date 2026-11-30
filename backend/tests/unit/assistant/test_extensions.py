@@ -178,7 +178,9 @@ async def test_configured_extension_and_two_corpus_calls_round_trip_for_each_use
                 assert user.role == "user" and assistant.role == "assistant"
                 assert str(assistant.id) == live["done"]["message_id"]
                 assert assistant.content == live["token"]["text"]
-                assert assistant.meta_data == {"parts_version": 1, "parts": live["parts"]["parts"]}
+                assert assistant.meta_data["parts_version"] == 1
+                assert assistant.meta_data["parts"] == live["parts"]["parts"]
+                assert [step["state"] for step in assistant.meta_data["steps"]] == ["done"] * 3
                 assert assistant.meta_data["parts"][1]["attribution"] == "Directory"
                 assert assistant.sources == live["citations"]["citations"]
                 for n, (ref, chunk) in enumerate(zip(assistant.sources, chunks, strict=True), 1):

@@ -5,10 +5,9 @@ import { X } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { provisionLabel } from '@/features/chat/legal-citation'
 import { CitationPagePreview } from '@/features/chat/sources/CitationPagePreview'
+import { DocumentView } from '@/features/chat/sources/DocumentView'
 import { readableExcerpt } from '@/features/chat/sources/excerpt'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
-import { DocumentPreviewDialog } from '@/features/documents/components/DocumentPreviewDialog'
-import { useDocumentOpener } from '@/features/documents/hooks/use-document-opener'
 import { fileExtension } from '@/features/documents/file-types'
 import { cn } from '@/lib/utils'
 
@@ -70,12 +69,21 @@ function SourceCard({ source, active, onOpen }: { source: Source; active: boolea
   )
 }
 
-/** The sources of the answer in focus, in citation order; the clicked one is scrolled to and marked. */
+/**
+ * The sources of the answer in focus, in citation order; the clicked one is scrolled to and marked.
+ * An opened file (an attachment or a cited document) replaces the list until the user goes back.
+ */
 export function SourcePanel() {
   const sources = useSourcesStore((state) => state.sources)
   const activeSourceId = useSourcesStore((state) => state.activeSourceId)
   const setOpen = useSourcesStore((state) => state.setIsOpen)
-  const opener = useDocumentOpener()
+  const document = useSourcesStore((state) => state.document)
+  const openDocument = useSourcesStore((state) => state.openDocument)
+  const closeDocument = useSourcesStore((state) => state.closeDocument)
+
+  if (document) {
+    return <DocumentView document={document} onBack={sources.length ? closeDocument : undefined} onClose={() => setOpen(false)} />
+  }
 
   return (
     <section aria-label="Nguồn trích dẫn" className="flex h-full min-w-0 flex-col bg-sidebar">
@@ -96,12 +104,11 @@ export function SourcePanel() {
               key={source.id}
               source={source}
               active={source.id === activeSourceId}
-              onOpen={() => source.document_id && opener.open({ id: source.document_id, filename: source.title, file_type: fileExtension(source.title) })}
+              onOpen={() => source.document_id && openDocument({ id: source.document_id, filename: source.title, file_type: fileExtension(source.title) })}
             />
           ))}
         </div>
       )}
-      <DocumentPreviewDialog {...opener.previewProps} />
     </section>
   )
 }

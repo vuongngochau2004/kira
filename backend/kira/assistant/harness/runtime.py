@@ -43,11 +43,28 @@ class RemainingNotice(str):
 
 
 def _completion(answer: str, calls: int) -> str:
-    fallback = "" if calls else answer
+    notice = _envelope(answer)
+    if notice is not None:
+        return notice
+    # A small model may write prose and then the envelope: never show the JSON itself.
+    text = answer.rstrip()
+    decoder = json.JSONDecoder()
+    for start in (i for i, char in enumerate(text) if char == "{"):
+        try:
+            _, end = decoder.raw_decode(text, start)
+        except ValueError:
+            continue
+        if end == len(text) and (notice := _envelope(text[start:])) is not None:
+            prose = text[:start].strip()
+            return notice if calls or not prose else prose
+    return "" if calls else answer
+
+
+def _envelope(answer: str) -> RemainingNotice | None:
     try:
         value = json.loads(answer)
     except ValueError:
-        return fallback
+        return None
     if (
         isinstance(value, dict)
         and set(value) == {"kind", "remaining"}
@@ -63,7 +80,7 @@ def _completion(answer: str, calls: int) -> str:
                 "answer": "success",
             }[value["kind"]]
             return notice
-    return fallback
+    return None
 
 
 class ToolHost:

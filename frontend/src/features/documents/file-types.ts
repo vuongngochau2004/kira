@@ -1,13 +1,8 @@
-/** File types KIRA ingests, upload limits and how each type opens. */
+/** File types KIRA ingests and upload limits. */
 /** Must match backend `documents/ingestion/parse.py` SUPPORTED_TYPES and the upload limit in `documents/router.py`. */
 export const UPLOAD_TYPES = ['pdf', 'docx', 'txt', 'md'] as const
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 export const UPLOAD_ACCEPT = UPLOAD_TYPES.map((type) => `.${type}`).join(',')
-
-/** The browser cannot show these inline, so opening one downloads it. */
-export function opensAsDownload(fileType: string): boolean {
-  return ['docx', 'md'].includes(fileType.toLowerCase())
-}
 
 export function fileExtension(filename: string): string {
   return filename.includes('.') ? filename.split('.').pop()!.toLowerCase() : ''
