@@ -80,7 +80,7 @@ class Document(Base):
         nullable=False,
     )
     # Set for a document of the shared legal corpus: metadata from vbpl.vn or the admin's upload.
-    legal: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    legal: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # Set for a chat attachment: parsed for reading, never indexed, removed with the conversation.
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversations.id", name="fk_documents_conversation"), index=True
