@@ -14,11 +14,15 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_CANDIDATES = 40  # per retriever, before fusion
 DEFAULT_RERANK_TOP = 12  # fused candidates sent to the cross-encoder (its cost grows with this)
+# The reranker pads a batch to its longest text, so one long article slows every pair; the start of a
+# chunk is enough to rank it.
+RERANK_MAX_CHARS = 1000
 
 
 def _rerank_text(chunk: ScoredChunk) -> str:
     path = " > ".join(chunk.payload.get("heading_path") or [])
-    return f"{path}\n{chunk.text}" if path else chunk.text
+    text = chunk.text[:RERANK_MAX_CHARS]
+    return f"{path}\n{text}" if path else text
 
 
 def _hit(chunk: ScoredChunk, score: float, reranked: bool) -> SearchHit:
