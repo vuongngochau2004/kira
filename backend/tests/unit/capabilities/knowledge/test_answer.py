@@ -79,6 +79,13 @@ async def test_answer_streams_tokens_then_a_checked_final_result() -> None:
     assert llm.completions == 0  # no history: no rewrite call
 
 
+async def test_sources_far_below_the_best_reranker_score_are_left_out() -> None:
+    search = FakeSearch([_hit(1, 0.95), _hit(2, 0.5), _hit(3, 0.3)])
+    events = await _run(AnswerQuestion(search, FakeLLM(["Ba ngày [1]."]), min_score=0.15))
+
+    assert [hit.id for hit in events[-1].data["sources"]] == ["p1", "p2"]
+
+
 async def test_no_relevant_source_answers_not_found_without_calling_the_llm() -> None:
     llm = FakeLLM(["không được gọi"])
     answer = AnswerQuestion(FakeSearch([_hit(1, 0.02)]), llm, min_score=0.15)
