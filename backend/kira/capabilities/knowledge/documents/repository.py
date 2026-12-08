@@ -285,6 +285,9 @@ class DocumentRepository:
             .where(*_live(document_id), Document.legal.is_not(None))
             .values(legal=Document.legal.op("||")(type_coerce(values, JSONB)), updated_at=utc_now())
             .returning(Document.legal)
+            # The merged value is computed in SQL: syncing it would expire the loaded document's
+            # attribute, and its lazy reload is sync IO that fails under asyncio (MissingGreenlet).
+            .execution_options(synchronize_session=False)
         )
         await self.db.commit()
         return result.scalar_one_or_none()
