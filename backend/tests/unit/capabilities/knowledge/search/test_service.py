@@ -1,7 +1,7 @@
 import uuid
 from typing import Any
 
-from kira.capabilities.knowledge.search.service import SearchDocuments
+from kira.capabilities.knowledge.search.service import RERANK_MAX_CHARS, SearchDocuments
 from kira.providers.vector_store import ScoredChunk, SparseVector
 
 USER = uuid.uuid4()
@@ -105,3 +105,14 @@ async def test_only_the_top_fused_candidates_are_reranked() -> None:
 
     assert len(reranker.texts) == 2
     assert [hit.chunk_index for hit in hits] == [1, 0]
+
+
+async def test_long_chunks_are_cut_for_the_reranker_but_returned_whole() -> None:
+    article = "Điều 9. " + "Nội dung dài. " * 500
+    reranker = FakeReranker([0.9])
+    search = SearchDocuments(FakeEmbedding(), FakeStore([_chunk(9, article, ["Điều 9"])]), reranker)
+
+    hits = await search.execute("nội dung", limit=5)
+
+    assert reranker.texts == ["Điều 9\n" + article[:RERANK_MAX_CHARS]]
+    assert hits[0].text == article

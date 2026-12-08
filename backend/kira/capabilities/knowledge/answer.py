@@ -31,6 +31,9 @@ NOT_FOUND = (
     "Bạn thử hỏi cụ thể hơn, ví dụ nêu tên luật hoặc lĩnh vực."
 )
 _REWRITE_MAX_TOKENS = 128
+# A source also needs this share of the best reranker score: far weaker sources are only loosely
+# related, and the model tends to cite them anyway.
+_RELATIVE_MIN_SCORE = 0.4
 
 
 class AnswerQuestion:
@@ -80,7 +83,9 @@ class AnswerQuestion:
 
     def _relevant(self, hits: list[SearchHit]) -> list[SearchHit]:
         # Without reranker scores there is no calibrated threshold: trust the fused top results.
-        return [hit for hit in hits if not hit.reranked or hit.score >= self.min_score]
+        best = max((hit.score for hit in hits if hit.reranked), default=0.0)
+        floor = max(self.min_score, _RELATIVE_MIN_SCORE * best)
+        return [hit for hit in hits if not hit.reranked or hit.score >= floor]
 
     async def _standalone(self, question: str, history: list[dict[str, str]]) -> str:
         if not history:
