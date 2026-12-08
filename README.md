@@ -4,6 +4,8 @@ KIRA is a self-hosted Vietnamese AI assistant for everyday work, conversation, a
 Its legal answers come from a shared corpus that admins build from [vbpl.vn](https://vbpl.vn): every claim
 cites the article (Điều/khoản), the document number and its validity, and links back to vbpl.vn.
 
+![Attaching an administrative procedure document in KIRA, asking about its deadline and the person responsible, then a follow-up question](docs/assets/demo.gif)
+
 Attach PDFs, DOCX, TXT, or Markdown files with the paperclip in the chat composer. KIRA reads them for that
 conversation only: they are never added to the corpus and are deleted with the conversation. One turn can use
 both, for example "Does this contract follow the Labour Code?".

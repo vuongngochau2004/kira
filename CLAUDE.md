@@ -12,11 +12,9 @@ Operating context for AI coding assistants and maintainers. `AGENTS.md` and `GEM
 
 ## Project Snapshot
 
-KIRA is an **on-prem assistant for Vietnamese law and the user's own files**. Admins build a shared legal
-corpus from vbpl.vn pages (or uploaded files); answers about the law cite the exact Điều/khoản, number and
-validity. Files a user attaches in chat (scanned PDFs, digital PDF/DOCX) are parsed for the model to read,
-never indexed, and deleted with the conversation. Every model runs self-hosted. See `docs/legal-corpus.md` for
-the legal corpus design. See `docs/kira-architecture.md` for the current system architecture and
+KIRA is an **on-prem document Q&A assistant** for Vietnamese internal documents (scanned PDFs, digital
+PDF/DOCX): authenticated upload, ingestion, hybrid retrieval and answers whose citations point to the exact page.
+Every model runs self-hosted. See `docs/kira-architecture.md` for the current system architecture and
 `docs/kira-repositioning.md` for the rebuild proposal.
 
 **Rebuild** (`rebuild/v2`, now merged into `main`; pre-rebuild state tagged `pre-rebuild`). Only files listed in
@@ -61,7 +59,7 @@ kira/
   db/              session.py, models.py (all ORM, utc_now), migrate.py, migrations/ (Alembic)
   providers/       embedding.py (TEI), rerank.py (TEI), llm.py (OpenAI-compatible), ocr.py (OCR server client), storage.py (MinIO),
                    vector_store.py (Qdrant: dense + sparse named vectors, hybrid RRF query)
-  auth/            login/register/JWT cookie/rate limit, require_admin, cli.py (`promote <email>`)
+  auth/            login/register/JWT cookie/rate limit
   assistant/       THE CORE, never imports capabilities/: service.py (chat turn), registry.py (plugins from
                    AGENT_PLUGINS), scope.py (turn authority), diagrams.py (host-owned diagram versions),
                    plugin SDK: schemas.py, events.py, citations.py ([n] grammar), errors.py, sources.py
@@ -73,20 +71,18 @@ kira/
     mcp/           builtin.py (in-process servers), router.py (HTTP endpoints), client.py (outbound
                    connections and tool discovery), schema.py (bounded JSON Schema validation)
   capabilities/    one package per capability; services.py is what every plugin factory receives
-    knowledge/     legal Q&A + attachments: plugin.py, answer.py (AnswerQuestion), citations.py (marker check),
-                   prompts.py, text.py (Vietnamese text normalisation for ingestion and search)
+    knowledge/     document Q&A: plugin.py, answer.py (AnswerQuestion), citations.py (marker check), prompts.py,
+                   text.py (Vietnamese text normalisation for ingestion and search)
       documents/   upload.py, delete.py, cancel.py, pages.py (page info, page images, original file),
-                   reading.py (attachments, no index), ingest.py (ParseDocument, IndexDocument), fetch.py +
-                   vbpl.py (read a vbpl.vn page), tasks.py, cli.py (reindex, purge-user-library), schemas.py
-        ingestion/ model.py (DocumentModel), pdf.py, office.py, html.py, layout.py, headings.py, quality.py,
-                   chunk.py, legal.py (Chương/Mục/Điều/Khoản parser, one chunk per article)
-      legal/       admin API of the shared corpus: router.py (/admin/legal), service.py (LegalCorpus), schemas.py
+                   reading.py, ingest.py (ParseDocument, IndexDocument), tasks.py, cli.py (reindex), schemas.py
+        ingestion/ model.py (DocumentModel), pdf.py, office.py, layout.py, headings.py, quality.py, chunk.py
       search/      sparse.py (Vietnamese BM25 vectors), service.py (SearchDocuments), router (POST /search)
+      comparison/  two-PDF comparison through its own Harness run (cli.py, harness.py, mcp_server.py)
     weather/       plugin.py (Open-Meteo, optional)
     diagrams/      plugin.py (process diagram tool), routing.py (worker hints for diagram requests)
   evaluation/      cli.py (`make eval-docs`)
     knowledge/     golden.py (golden set + evidence matching), runner.py (per-question scoring),
-                   judge.py (LLM judge), report.py (metrics)
+                   judge.py (LLM judge), report.py (metrics), comparison.py
     assistant/     agent_routing.py (tool routing eval), diagram_fixtures.py
 ```
 
@@ -123,8 +119,7 @@ Enforced by `backend/tests/unit/test_architecture.py`:
 Also:
 
 - Features call each other through their public entry points, not internals.
-- Keep per-user isolation for attachments and conversations (`user_id` on every query; attachments also by
-  `conversation_id`). The legal corpus is shared: search filters on the `legal` and `in_force` payload, not users.
+- Keep per-user isolation for documents, conversations, retrieval and citations (`user_id` on every query).
 - No DI container, no new global mutable state. Add singletons in `deps.py` with `functools.cache`.
 - Nothing speculative: no interface "for later", no setting or feature flag without code that reads it, no
   provider that calls a host outside the deployment.
@@ -140,7 +135,6 @@ Also:
 | Retrieval (hybrid, rerank, BM25 terms) | `backend/kira/capabilities/knowledge/search/`, `providers/vector_store.py`, `providers/rerank.py` |
 | Qdrant collection layout | `providers/vector_store.py`, then `python -m kira.capabilities.knowledge.documents.cli reindex --recreate` |
 | Supported upload types | `backend/kira/capabilities/knowledge/documents/ingestion/parse.py` (`SUPPORTED_TYPES`) |
-| Legal corpus (vbpl.vn import, validity, admin API) | `knowledge/documents/vbpl.py`, `fetch.py`, `knowledge/legal/`, `ingestion/legal.py` |
 | New DB column | `backend/kira/db/models.py` + `make db-revision MSG="..."` |
 | Settings | `backend/kira/config.py` (every field must be read by code) + `.env.example` |
 | Wiring of anything | `backend/kira/deps.py` |
@@ -157,40 +151,26 @@ Also:
 2. Logs a dependency health table (PostgreSQL, Qdrant, MinIO, Redis, Celery, TEI embedding, TEI reranker,
    PaddleOCR). A DOWN service does not stop startup; it fails when used.
 
-### Chat attachment upload
+### Document upload
 
 ```text
-POST /api/v1/documents/upload [conversation_id] -> knowledge/documents/router.py (rejects types outside SUPPORTED_TYPES)
+POST /api/v1/documents/upload -> knowledge/documents/router.py (rejects types outside SUPPORTED_TYPES) -> documents/upload.py
   -> MinIO (providers/storage.py) + documents row (documents/repository.py)
   -> Celery documents.parse: file -> ingestion.parse_file -> DocumentModel JSON in MinIO (<file>.model.json)
        PDF pages: PyMuPDF text layer, or OCR when the page is a scan / its text layer is damaged
-  -> status completed: never indexed
+  -> Celery documents.index: DocumentModel -> ingestion.chunk (sections, heading path, pages, boxes)
+       -> TEI embeddings -> Qdrant + document_chunks rows -> status completed
 ```
 
-A new chat uploads before its conversation exists; the first turn that sends the file in `document_ids` binds it
-to the conversation, and every later turn can read all of the conversation's attachments (`deps.chat_turn_scope`).
-Deleting the conversation deletes them. Requires Redis and a running worker: `make dev-worker`.
-
-### Legal corpus (admin)
-
-```text
-POST /api/v1/admin/legal/import {urls} (require_admin) -> knowledge/legal/router.py -> legal/service.py LegalCorpus
-  -> documents row with legal={source_url, vbpl_id} (re-importing a URL refreshes the same row)
-  -> Celery documents.fetch: GET the vbpl.vn page -> initialDoc metadata into documents.legal, full-text HTML to MinIO
-  -> documents.parse (ingestion/html.py) -> documents.index: ingestion/legal.py one chunk per Điều (split by khoản)
-       -> Qdrant payload legal, in_force (status != HHL), number, title, provision, status_name, source_url
-```
-
-`POST /admin/legal/upload` takes a file with the metadata instead; `PATCH /admin/legal/{id}` changes the validity
-(Qdrant `set_payload`, no reindex); `POST /{id}/refresh` fetches or parses again. Production needs `vbpl.vn` in
-`EGRESS_ALLOWED_HOSTS`. `documents.index` can be re-run from the stored model without fetching or OCR
-(`python -m kira.capabilities.knowledge.documents.cli reindex`).
+Requires Redis and a running worker: `make dev-worker`. `documents.index` can be re-run from the stored model
+without parsing or OCR again (`python -m kira.capabilities.knowledge.documents.cli reindex`). The parser temporarily stages the
+original file on local disk and stores the resulting document model in MinIO.
 
 ### Search
 
 ```text
 POST /api/v1/search -> knowledge/search/router.py -> search/service.py SearchDocuments
-  -> TEI embed(query) + sparse.encode_query -> Qdrant prefetch dense + sparse (legal + in_force filter) -> RRF
+  -> TEI embed(query) + sparse.encode_query -> Qdrant prefetch dense + sparse (user_id filter) -> RRF
   -> TEI /rerank of the top SEARCH_RERANK_TOP fused candidates -> top-k hits (filename, pages, heading path)
 ```
 
@@ -204,28 +184,23 @@ POST /api/v1/chat/stream -> conversations/router.py (conversation ownership) -> 
      -> no eligible source: fixed "not found" text, no answer-generation call
      -> LLM stream with numbered sources -> citations.check_citations keeps only valid [n] markers
   -> AgentChat assembles canonical answer parts
-  -> SSE: status{stage} + step{index,label,state,detail}* -> token{text}* -> parts{version,parts}
-     -> citations{citations[number,...]} -> done{conversation_id,message_id}
-     (or error{message}); messages are saved only when the answer completed, the answer with its
-     `steps` (one per tool call) and the question with its `attachments`
+  -> SSE: status{stage} -> token{text}* -> parts{version,parts} -> citations{citations[number,...]} -> done{conversation_id,message_id}
+     (or error{message}); messages are saved only when the answer completed
 ```
 
 The frontend turns `[n]` into a button for the citation with `number == n` (`StreamingText.linkCitations`).
 Citations carry `boxes` (page + bbox in PDF points); the source panel shows the page image from
 `GET /api/v1/documents/{id}/pages/{n}/image?zoom=` with the boxes highlighted (`sources/CitationPagePreview.tsx`).
-Legal citations also carry `document_number`, `provision` (e.g. `D35.K2`), `status_name` and `source_url`; the
-panel shows "Điều 35 khoản 2 · 45/2019/QH14 · validity" with a vbpl.vn link and answers get the fixed
-reference-only note (`features/chat/legal-citation.ts`). Attachments: `GET /{id}/pages` (per-page OCR info),
-`GET /{id}/text` (parsed Markdown, 409 while reading), `POST /{id}/process` (parse again). A question shows its
-attachments; clicking one opens it in the side panel (`sources/DocumentView.tsx`).
+Documents: `GET /{id}/pages` (per-page OCR info), `POST /{id}/process` (parse + index again),
+`POST /{id}/reindex` (index only). Personal folders: `GET`/`POST /folders`, `PATCH /folder` (move files).
 
 ### Harness chat
 
 Every authenticated chat turn enters `assistant/service.py`. Each
 turn starts an isolated worker and exposes only the configured and role-authorized plugins over
 MCP. The API assembles canonical parts, preserves their document markers and emits a versioned
-`parts` event. Message metadata stores the parts for reload. `capabilities/knowledge/plugin.py`: `ask_documents`
-searches the legal corpus through `AnswerQuestion`; `read_document` reads the turn's attachments in order. The optional weather plugin resolves places locally and checks the public
+`parts` event. Message metadata stores the parts for reload. `capabilities/knowledge/plugin.py` delegates
+to `AnswerQuestion`. The optional weather plugin resolves places locally and checks the public
 destination against its deployment policy. Plugin factories, including test-only prepare capabilities,
 are configured with `AGENT_PLUGINS`. Built-in documents and weather run through native
 MCP sessions bound to the authenticated turn. Add external read tools through `MCP_SERVERS`
@@ -249,15 +224,13 @@ make install-backend   # cd backend && uv sync --extra dev
 make dev-backend       # python -m kira.main (from backend/)
 make dev-worker        # celery -A kira.worker.celery_app worker
 make dev-frontend      # next dev on :3001
-make start / stop / status / logs   # backend + worker + frontend in the background, logs in backend/logs/
-make logs-rotate / logs-clean      # archive logs > LOG_MAX_MB (10); delete archives > LOG_RETENTION_DAYS (14)
 make install-ocr / dev-ocr   # OCR server on :8889 (ocr/)
 make db-migrate        # alembic upgrade head
 make db-revision MSG="add column x"
 make test-backend      # pytest -m "not integration"
 make test-integration  # needs make infra
 make test-frontend     # vitest
-make test-ocr / lint-ocr     # OCR server (no models needed)
+make lint-ocr test-ocr # OCR lint, formatting check and tests (no models needed)
 make lint              # ruff + eslint
 make format            # ruff format + eslint --fix
 make deploy / deploy-stop   # app + OCR in Docker; TEI and LLM via URLs in .env
@@ -266,51 +239,79 @@ make eval-docs EVAL_USER=you@org   # golden set against the running stack (eval/
 
 Run `make eval-docs` before and after any change to ingestion, retrieval or prompts and compare the reports.
 
-Package managers: backend uses uv locally (`uv sync --extra dev`) but CI installs with `pip install -e ".[dev]"`;
-the venv may be `backend/.venv` or the repo-root `.venv` (the Makefile picks whichever exists). Frontend uses
-npm (`package-lock.json`; CI runs `npm ci --legacy-peer-deps`, Node 22). OCR uses `uv run --extra dev`.
-The repo-root `src/`, `tests/`, `uv.lock` are untracked pre-rebuild leftovers - ignore them.
+### Toolchains
 
-Running one test:
+| Component | Local setup | CI setup |
+|---|---|---|
+| Backend | Python 3.12, FastAPI, uv via `make install-backend` | Python 3.12, `pip install -e ".[dev]"` and `pip install types-redis` |
+| OCR | Python 3.12, FastAPI, uv. `make test-ocr` installs the dev extra for tests. | Python 3.12, `pip install -e ".[dev]"` |
+| Frontend | Next.js 16, React 19, TypeScript, npm via `make install-frontend` | Node 20, `npm ci --legacy-peer-deps` in `frontend/` |
+
+Each Python service declares dependencies in its own `pyproject.toml`. The only tracked dependency
+lockfile is `frontend/package-lock.json`. Ignore the pre-rebuild `src/`, `tests/` and `uv.lock` at the repo root.
+
+### Running tests
+
+Run each example from the repo root. The backend Makefile prefers `backend/.venv` and falls back to
+the root `.venv`. If using the root venv, replace `.venv/bin/python` with `../.venv/bin/python` in the backend example.
 
 ```bash
-cd backend && ../.venv/bin/python -m pytest tests/unit/capabilities/knowledge/search/test_sparse.py::test_name   # or backend/.venv
-cd frontend && npx vitest run src/features/chat/api.test.ts -t "name"
-cd ocr && uv run --extra dev pytest tests/test_segments.py -k name
+(cd backend && .venv/bin/python -m pytest tests/unit/capabilities/knowledge/search/test_sparse.py::test_empty_text_gives_an_empty_vector)
+(cd frontend && npm test -- src/features/chat/api.test.ts -t 'uses backend limit/offset')
+(cd ocr && uv run --extra dev pytest tests/test_segments.py::test_short_line_is_not_cut)
 ```
 
-Test layout: backend `backend/tests/unit/<feature>/test_*.py` (pytest, `asyncio_mode = auto`, integration tests
-in `tests/integration/` marked `@pytest.mark.integration`); frontend `*.test.ts(x)` colocated under `src/`
-(vitest, jsdom); OCR `ocr/tests/test_*.py`.
+| Suite | Location and naming | Root command |
+|---|---|---|
+| Backend unit | `backend/tests/unit/<feature>/test_*.py` mirrors `kira/<feature>/`. Use `test_*` functions. | `make test-backend` |
+| Backend integration | `backend/tests/integration/**/test_*.py`, marked `pytest.mark.integration` | `make test-integration` |
+| Frontend | Colocate `*.test.ts` or `*.test.tsx` with source in `frontend/src/`. Vitest uses jsdom. | `make test-frontend` |
+| OCR | `ocr/tests/test_*.py`, with `test_*` functions | `make test-ocr` |
+
+`make test` runs backend unit and frontend tests. Run all four suites locally with the following commands.
+
+```bash
+make infra
+make test test-ocr test-integration
+```
+
+Three integration checks require explicit opt-in. Set `RUN_INTEGRATION=1` for the Docker provider check,
+`RUN_EMBEDDING_INTEGRATION=1` for a running TEI embedding server, and `RUN_COMPARISON_INTEGRATION=1`
+for the synthetic document pair with `KIRA_COMPARE_USER`, `KIRA_COMPARE_A` and `KIRA_COMPARE_B` configured.
 
 ## Verification Before Committing
 
-These mirror `.github/workflows/ci.yml` (runs on push/PR to `main` and `develop`), which gates merges.
+GitHub Actions runs the following checks on pushes and PRs targeting `main` or `develop`.
+The exact commands and environment are in [the CI workflow](.github/workflows/ci.yml).
 
-Backend (from `backend/`, CI env sets `JWT_SECRET_KEY` and `APP_ENV=test`, plus a Redis service):
+**Backend** — run in `backend/` with the backend venv active. CI supplies Redis, `APP_ENV=test`
+and a test `JWT_SECRET_KEY`. It exercises two Harness integration files separately, then checks
+that the shared API/worker image loads the MCP and Harness packages and registers the documents plugin.
 
 ```bash
 ruff check kira tests
 ruff format --check kira tests
 mypy kira
 pytest -m "not integration"
-# Harness integration tests that CI runs without Docker services:
-pytest -q tests/integration/test_agent_harness.py tests/integration/test_mcp_chat_harness.py
+pytest -q tests/integration/test_agent_harness.py tests/integration/test_comparison_harness.py
+docker build -t kira-backend:ci .
+docker run --rm -e APP_ENV=test -e JWT_SECRET_KEY=ci-test-secret-key-32-characters-minimum kira-backend:ci \
+  python -c 'import mcp, deepseek_harness; from kira.deps import agent_registry; assert "documents" in agent_registry().authorized("user")'
 ```
 
-CI also builds `backend/Dockerfile` and checks inside the image that `mcp` and `deepseek_harness` import and that
-the `documents` plugin is authorized for role `user`.
+**OCR** — use `make lint-ocr test-ocr` from the repo root. CI runs `ruff check .`,
+`ruff format --check .` and `pytest` in `ocr/`. The OCR job has no separate typecheck or image build.
 
-OCR (from `ocr/`): `ruff check .`, `ruff format --check .`, `pytest` (or `make lint-ocr test-ocr`).
-
-Frontend (from `frontend/`):
+**Frontend** — run in `frontend/`.
 
 ```bash
-npm run lint          # eslint src/
+npm run lint
 npx tsc --noEmit
-npm test              # vitest run
+npm test
 npm run build
 ```
+
+From the repo root, `make lint` runs backend Ruff lint and frontend ESLint. `make build` runs the frontend build.
 
 Run the full suites when touching auth, DB models, document processing, retrieval, SSE shapes,
 providers or the frontend API clients.
@@ -332,8 +333,9 @@ providers or the frontend API clients.
 
 ## Git
 
-- Default branch `main`. Branch off `main` as `<type>/<topic>` (`feat/ocr-server`, `fix/...`, `docs/...`) and
-  open a PR to `main`. `develop` still exists but is stale (last commit 2026-10-18, 52 commits behind `main`).
+- `origin/HEAD` points to `main`. Start feature branches from the latest `main`, name them
+  `feat/<topic>` (for example, `feat/ocr-server`), and open the PR against `main`.
+  Use the same `<type>/<topic>` naming convention for other changes (`fix/...`, `docs/...`).
 - Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`), imperative mood.
 - Check `git status --short` before editing; never revert unrelated user changes.
 - Never commit `.env`, credentials or tokens.
