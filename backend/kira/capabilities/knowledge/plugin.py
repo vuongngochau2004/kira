@@ -8,6 +8,7 @@ from kira.assistant.registry import Plugin
 from kira.assistant.schemas import Part, TurnContext
 from kira.assistant.sources import SourceRange
 from kira.capabilities.knowledge.answer import AnswerQuestion
+from kira.capabilities.knowledge.routing import attachment_route
 from kira.capabilities.services import Services
 
 
@@ -118,6 +119,7 @@ def create_all(services: Services) -> tuple[Plugin, ...]:
             label="Đọc tài liệu",
             native_name="read_document",
             context_kind="document",
+            route=attachment_route,
         ),
     )
     return tuple(bind_builtin(SERVER, tool, siblings=entries) for tool in entries)

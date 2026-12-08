@@ -355,7 +355,7 @@ class AgentChat:
                     text=f"Chưa tạo được sơ đồ hoàn chỉnh.\nDàn ý từ lượt này\n{tools.draft_outline}",
                 )
             )
-        if not parts and tools.calls:
+        if not parts and tools.calls and not direct.strip():
             # The saved steps show how far the turn got; say that it stopped instead of failing.
             parts.append(Part(plugin="agent", status="unavailable", format="text", text=STOPPED))
         if not parts:

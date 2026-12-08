@@ -105,3 +105,13 @@ def test_a_trailing_envelope_after_prose_is_never_shown_raw():
     notice = runtime._completion(f"{prose}\n\n{envelope}", 1)
     assert isinstance(notice, RemainingNotice) and notice.status == "clarification"
     assert notice == "Bạn muốn tôi đọc tài liệu {tên} không?"
+
+
+def test_prose_after_context_only_reads_is_the_answer():
+    assert runtime._completion("Ba ngày làm việc.", 1, read_only=True) == "Ba ngày làm việc."
+    assert runtime._completion('{"kind":"complete"}', 1, read_only=True) == ""
+    assert runtime._completion('{"kind":"other"}', 1, read_only=True) == ""
+    reply = 'Ba ngày.\n\n{"kind":"complete"}'
+    assert runtime._completion(reply, 1, read_only=True) == "Ba ngày."
+    assert runtime._completion(reply, 1, read_only=False) == ""
+    assert runtime._completion("Arbitrary restatement", 1, read_only=False) == ""

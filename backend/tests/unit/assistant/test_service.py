@@ -267,3 +267,18 @@ async def test_a_turn_that_called_tools_but_showed_nothing_says_so_instead_of_fa
     assert final["metadata"]["steps"] == [
         {"label": "Đọc tài liệu", "state": "done", "detail": "a.md"}
     ]
+
+
+async def test_prose_after_a_read_that_showed_nothing_is_the_answer():
+    async def context(*_):
+        return Part(plugin="reader", text="Đã đọc.", context_data={"filename": "a.md"})
+
+    class Runtime:
+        async def run(self, question, history, tools, call):
+            await call("reader", {"query": "a"})
+            return "Ba ngày làm việc."
+
+    service = AgentChat(Registry([plug("reader", context, label="Đọc tài liệu")]), Runtime())
+    final = [e async for e in service.stream("q", uuid4(), [])][-1].data
+    [part] = final["metadata"]["parts"]
+    assert part["text"] == "Ba ngày làm việc." and part["status"] != "unavailable"
