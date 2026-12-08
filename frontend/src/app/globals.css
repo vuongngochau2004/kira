@@ -125,8 +125,3 @@
   50%, 100% { opacity: 0; }
 }
 
-/* Indeterminate progress of a document being processed (DocumentTable) */
-@keyframes kira-progress {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(300%); }
-}

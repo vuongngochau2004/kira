@@ -1,18 +1,15 @@
 """All SQL for documents and their chunks."""
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import delete, or_, select, type_coerce, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
-from kira.capabilities.knowledge.documents.schemas import (
-    DocumentConflictError,
-    DocumentNotFoundError,
-)
 from kira.constants import DocumentStatus
-from kira.db.models import Document, DocumentChunk, DocumentFolder, utc_now
+from kira.db.models import Conversation, Document, DocumentChunk, utc_now
 
 _BUSY = [DocumentStatus.UPLOADING.value, DocumentStatus.PROCESSING.value]
 
@@ -26,10 +23,19 @@ class DocumentRepository:
         self.db = db
 
     async def create_document(
-        self, user_id: UUID, filename: str, file_type: str, file_size: int, storage_path: str
+        self,
+        user_id: UUID,
+        filename: str,
+        file_type: str,
+        file_size: int,
+        storage_path: str,
+        conversation_id: UUID | None = None,
+        legal: dict | None = None,
     ) -> Document:
         document = Document(
             user_id=user_id,
+            conversation_id=conversation_id,
+            legal=legal,
             filename=filename,
             file_type=file_type,
             file_size=file_size,
@@ -48,9 +54,19 @@ class DocumentRepository:
             query = query.where(Document.user_id == user_id)
         return (await self.db.execute(query)).scalar_one_or_none()
 
-    async def get_owned_read_sources(self, user_id: UUID, ids: list[UUID]) -> dict[UUID, Document]:
+    async def get_owned_read_sources(
+        self, user_id: UUID, ids: list[UUID], conversation_id: UUID | None = None
+    ) -> dict[UUID, Document]:
+        """The user's readable documents; attachments only of ``conversation_id``."""
         if not ids:
             return {}
+        attachment = (
+            Document.conversation_id.is_(None)
+            if conversation_id is None
+            else or_(
+                Document.conversation_id.is_(None), Document.conversation_id == conversation_id
+            )
+        )
         result = await self.db.execute(
             select(Document)
             .options(noload(Document.chunks))
@@ -59,76 +75,51 @@ class DocumentRepository:
                 Document.id.in_(ids),
                 Document.deleted_at.is_(None),
                 Document.status != DocumentStatus.CANCELLED.value,
+                attachment,
             )
         )
         return {document.id: document for document in result.scalars()}
 
-    async def list_documents(
-        self, user_id: UUID, status: str | None = None, limit: int = 100, offset: int = 0
-    ) -> tuple[list[Document], int]:
-        """A page of the user's documents, newest first, and the total count."""
-        filters = [Document.user_id == user_id, Document.deleted_at.is_(None)]
-        if status is not None:
-            filters.append(Document.status == status)
-        total = (
-            await self.db.execute(select(func.count()).select_from(Document).where(*filters))
-        ).scalar_one()
-        rows = await self.db.execute(
-            select(Document)
-            .where(*filters)
-            .order_by(Document.created_at.desc(), Document.id)
-            .limit(limit)
-            .offset(offset)
-        )
-        return list(rows.scalars().all()), total
-
-    async def list_folders(self, user_id: UUID) -> list[DocumentFolder]:
-        rows = await self.db.scalars(
-            select(DocumentFolder)
-            .where(DocumentFolder.user_id == user_id)
-            .order_by(DocumentFolder.name)
-        )
-        return list(rows)
-
-    async def create_folder(self, user_id: UUID, name: str) -> DocumentFolder:
-        folder = await self.db.scalar(
-            insert(DocumentFolder)
-            .values(user_id=user_id, name=name)
-            .on_conflict_do_nothing(index_elements=["user_id", "name"])
-            .returning(DocumentFolder)
-        )
-        if folder is None:
-            raise DocumentConflictError("Thư mục có tên này đã tồn tại.")
-        await self.db.commit()
-        return folder
-
-    async def move_documents(
-        self, user_id: UUID, document_ids: set[UUID], folder_id: UUID | None
-    ) -> None:
-        if (
-            folder_id is not None
-            and await self.db.scalar(
-                select(DocumentFolder.id).where(
-                    DocumentFolder.id == folder_id, DocumentFolder.user_id == user_id
-                )
+    async def owns_conversation(self, user_id: UUID, conversation_id: UUID) -> bool:
+        result = await self.db.execute(
+            select(Conversation.id).where(
+                Conversation.id == conversation_id,
+                Conversation.user_id == user_id,
+                Conversation.deleted_at.is_(None),
             )
-            is None
-        ):
-            raise DocumentNotFoundError
-        moved = await self.db.scalars(
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def bind_attachments(
+        self, user_id: UUID, conversation_id: UUID, document_ids: list[UUID]
+    ) -> None:
+        """Attach the user's unbound uploads to the conversation whose turn first used them."""
+        if not document_ids:
+            return
+        await self.db.execute(
             update(Document)
             .where(
-                Document.user_id == user_id,
-                Document.deleted_at.is_(None),
                 Document.id.in_(document_ids),
+                Document.user_id == user_id,
+                Document.conversation_id.is_(None),
             )
-            .values(folder_id=folder_id, updated_at=Document.updated_at)
-            .returning(Document.id)
+            .values(conversation_id=conversation_id, updated_at=utc_now())
         )
-        if set(moved) != document_ids:
-            await self.db.rollback()
-            raise DocumentNotFoundError
         await self.db.commit()
+
+    async def conversation_documents(self, user_id: UUID, conversation_id: UUID) -> list[Document]:
+        """Live attachments of one of the user's conversations, oldest first."""
+        result = await self.db.execute(
+            select(Document)
+            .options(noload(Document.chunks))
+            .where(
+                Document.user_id == user_id,
+                Document.conversation_id == conversation_id,
+                Document.deleted_at.is_(None),
+            )
+            .order_by(Document.created_at)
+        )
+        return list(result.scalars())
 
     async def update_document_status(
         self,
@@ -216,19 +207,87 @@ class DocumentRepository:
         await self.db.commit()
         return result.scalar_one_or_none() is not None
 
+    async def list_library_documents(self, created_before: datetime) -> list[Document]:
+        """Live documents of the removed personal library: neither an attachment nor legal."""
+        result = await self.db.execute(
+            select(Document)
+            .options(noload(Document.chunks))
+            .where(
+                Document.conversation_id.is_(None),
+                Document.legal.is_(None),
+                Document.deleted_at.is_(None),
+                Document.created_at < created_before,
+            )
+            .order_by(Document.created_at)
+        )
+        return list(result.scalars())
+
     async def list_reindexable_documents(
         self, document_id: UUID | None = None
     ) -> list[tuple[UUID, UUID]]:
-        """(document id, owner id) of parsed documents that finished, successfully or not."""
+        """(document id, owner id) of parsed legal documents that finished, successfully or not."""
         query = select(Document.id, Document.user_id).where(
             Document.parser_version.is_not(None),
             Document.status.in_([DocumentStatus.COMPLETED.value, DocumentStatus.FAILED.value]),
             Document.deleted_at.is_(None),
+            Document.legal.is_not(None),
         )
         if document_id is not None:
             query = query.where(Document.id == document_id)
         result = await self.db.execute(query.order_by(Document.created_at))
         return [(row[0], row[1]) for row in result.all()]
+
+    async def find_legal(self, vbpl_id: str) -> Document | None:
+        """The live corpus document imported from this vbpl.vn id."""
+        result = await self.db.execute(
+            select(Document).where(
+                Document.deleted_at.is_(None), Document.legal["vbpl_id"].astext == vbpl_id
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def list_legal(self) -> list[Document]:
+        """Live documents of the legal corpus, newest first."""
+        result = await self.db.execute(
+            select(Document)
+            .options(noload(Document.chunks))
+            .where(Document.deleted_at.is_(None), Document.legal.is_not(None))
+            .order_by(Document.created_at.desc(), Document.id)
+        )
+        return list(result.scalars())
+
+    async def get_legal(self, document_id: UUID) -> Document | None:
+        result = await self.db.execute(
+            select(Document).where(*_live(document_id), Document.legal.is_not(None))
+        )
+        return result.scalar_one_or_none()
+
+    async def record_fetch(
+        self, document_id: UUID, filename: str, file_size: int, legal: dict
+    ) -> None:
+        """Store what the vbpl.vn page said; the admin's ``replaced_by`` note is kept."""
+        await self.db.execute(
+            update(Document)
+            .where(*_live(document_id), Document.legal.is_not(None))
+            .values(
+                filename=filename[:255],
+                file_size=file_size,
+                legal=Document.legal.op("||")(type_coerce(legal, JSONB)),
+                updated_at=utc_now(),
+            )
+        )
+        await self.db.commit()
+
+    async def update_legal(self, document_id: UUID, values: dict) -> dict | None:
+        """Merge ``values`` into the document's legal metadata; returns the merged metadata."""
+        result = await self.db.execute(
+            update(Document)
+            .where(*_live(document_id), Document.legal.is_not(None))
+            .values(legal=Document.legal.op("||")(type_coerce(values, JSONB)), updated_at=utc_now())
+            .returning(Document.legal)
+        )
+        await self.db.commit()
+        return result.scalar_one_or_none()
 
     async def record_parse_result(
         self, document_id: UUID, page_count: int, ocr_page_count: int, parser_version: int
@@ -266,11 +325,3 @@ class DocumentRepository:
             for chunk in chunks
         )
         await self.db.commit()
-
-    async def get_document_chunks(self, document_id: UUID) -> list[DocumentChunk]:
-        result = await self.db.execute(
-            select(DocumentChunk)
-            .where(DocumentChunk.document_id == document_id)
-            .order_by(DocumentChunk.chunk_index)
-        )
-        return list(result.scalars().all())

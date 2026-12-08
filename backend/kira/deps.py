@@ -5,7 +5,7 @@
 Feature code never constructs providers itself; it receives them from here.
 """
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from functools import cache
 from uuid import UUID
@@ -33,6 +33,7 @@ from kira.capabilities.knowledge import plugin as knowledge_plugin
 from kira.capabilities.knowledge.answer import AnswerQuestion
 from kira.capabilities.knowledge.documents.cancel import CancelDocument
 from kira.capabilities.knowledge.documents.delete import DeleteDocument
+from kira.capabilities.knowledge.documents.fetch import FetchLegalDocument
 from kira.capabilities.knowledge.documents.ingest import IndexDocument, ParseDocument
 from kira.capabilities.knowledge.documents.pages import DocumentPages
 from kira.capabilities.knowledge.documents.reading import (
@@ -42,13 +43,18 @@ from kira.capabilities.knowledge.documents.reading import (
     StoredReading,
     ensure_readable,
     load_stored_model,
+    wait_until_read,
 )
 from kira.capabilities.knowledge.documents.repository import DocumentRepository
 from kira.capabilities.knowledge.documents.upload import UploadDocument
+from kira.capabilities.knowledge.documents.vbpl import VbplDocument, fetch_document
+from kira.capabilities.knowledge.legal.service import LegalCorpus
 from kira.capabilities.knowledge.search.service import SearchDocuments
 from kira.capabilities.services import Services
 from kira.capabilities.weather import plugin as weather_plugin
 from kira.config import settings
+from kira.constants import DocumentStatus
+from kira.core.egress import require_plugin_host
 from kira.db.models import Document
 from kira.db.session import async_session_factory
 from kira.providers.embedding import TEIEmbedding
@@ -99,9 +105,13 @@ def get_llm() -> LLMClient:
 # ---------------------------------------------------------------------------
 
 
+def identity_repository(db: AsyncSession) -> SqlAlchemyUserAccountRepository:
+    return SqlAlchemyUserAccountRepository(db)
+
+
 def identity_service(db: AsyncSession) -> IdentityService:
     return IdentityService(
-        users=SqlAlchemyUserAccountRepository(db),
+        users=identity_repository(db),
         hash_password=hash_password,
         verify_password=verify_password,
     )
@@ -127,6 +137,15 @@ def parse_document_service(db: AsyncSession) -> ParseDocument:
         ocr=get_ocr(),
         vector_store=get_vector_store(),
     )
+
+
+def _fetch_vbpl(url: str) -> Awaitable[VbplDocument]:
+    require_plugin_host("vbpl.vn import", url, settings.app_env, settings.egress_allowed_hosts)
+    return fetch_document(url)
+
+
+def fetch_document_service(db: AsyncSession) -> FetchLegalDocument:
+    return FetchLegalDocument(document_repository(db), get_storage(), _fetch_vbpl)
 
 
 def index_document_service(db: AsyncSession) -> IndexDocument:
@@ -167,6 +186,15 @@ def cancel_document_service(db: AsyncSession) -> CancelDocument:
 
 
 @cache
+def legal_corpus_service(db: AsyncSession) -> LegalCorpus:
+    return LegalCorpus(
+        document_repository(db),
+        upload_document_service(db),
+        delete_document_service(db),
+        get_vector_store(),
+    )
+
+
 def search_service() -> SearchDocuments:
     return SearchDocuments(
         embedding=get_embedding(),
@@ -250,9 +278,24 @@ async def chat_turn_scope(
     *,
     sessions: Callable[[], AbstractAsyncContextManager[AsyncSession]] = async_session_factory,
 ) -> TurnScope:
-    selected = await document_repository(db).get_owned_read_sources(user_id, document_ids)
+    selected = await document_repository(db).get_owned_read_sources(
+        user_id, document_ids, conversation_id
+    )
     if set(selected) != set(document_ids):
         raise ReadUnavailableError("Không thể đọc tài liệu đã chọn.")
+    if conversation_id:
+        # A new chat uploads before its conversation exists; its first turn binds the files.
+        # Every later turn of the conversation can read all of its attachments.
+        repository = document_repository(db)
+        await repository.bind_attachments(
+            user_id,
+            conversation_id,
+            [key for key, item in selected.items() if not item.conversation_id],
+        )
+        attached = await repository.conversation_documents(user_id, conversation_id)
+        selected |= {
+            item.id: item for item in attached if item.status != DocumentStatus.CANCELLED.value
+        }
     if selected_parent and not conversation_id:
         raise DiagramNotFoundError
     parents, more, messages = {}, False, []
@@ -260,22 +303,22 @@ async def chat_turn_scope(
         parents, more = await diagram_candidates(db, user_id, conversation_id, selected_parent)
         messages = await get_recent_owned_messages(conversation_id, user_id, db)
 
-    async def lookup(ids: list[UUID]) -> dict[UUID, Document]:
+    async def fetch(ids: list[UUID]) -> dict[UUID, Document]:
         async with sessions() as session:
-            return await document_repository(session).get_owned_read_sources(user_id, ids)
+            return await document_repository(session).get_owned_read_sources(
+                user_id, ids, conversation_id
+            )
+
+    async def lookup(ids: list[UUID]) -> dict[UUID, Document]:
+        return await wait_until_read(fetch, ids)
 
     async def load(document: Document) -> StoredReading:
         return await load_stored_model(get_storage(), document, max_bytes=MAX_MODEL_BYTES)
-
-    async def find(query: str) -> list[UUID]:
-        hits = await search_service().execute(query, user_id, limit=12)
-        return list(dict.fromkeys(UUID(hit.document_id) for hit in hits if hit.document_id))[:5]
 
     return TurnScope(
         selected,
         lookup,
         PinnedReadings(load).read,
-        find,
         parents,
         selected_parent,
         check_readable=ensure_readable,

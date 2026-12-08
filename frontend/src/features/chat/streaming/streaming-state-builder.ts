@@ -2,13 +2,15 @@
  * StreamingStateBuilder - accumulate the SSE events of one chat turn.
  *
  * Event order (backend `chat/sse.py`):
- *   status updates -> token {text}*, optional versioned parts, citations -> done
+ *   status and step updates -> token {text}*, optional versioned parts, citations -> done
  *   or error {message} instead of citations/done.
  * The turn is saved on the server only when `done` arrives.
  */
 
 import type { CitationBox } from '@/features/chat/stores/sources-store'
 import { readAnswerParts, type AnswerPart } from '@/features/chat/answer-parts'
+import { legalCitation, type LegalCitation } from '@/features/chat/legal-citation'
+import { upsertStep, type TurnStep } from '@/features/chat/turn-trace'
 
 // ==================== Types ====================
 
@@ -30,6 +32,7 @@ interface MessageState {
   status: StreamingState
   content: string
   toolLabel?: string
+  steps: TurnStep[]
   parts?: AnswerPart[]
   /** True once `done` confirmed the answer was saved */
   finalized: boolean
@@ -59,6 +62,9 @@ export interface RawCitationItem {
 
 interface NormalizedCitationItem extends SourceChunk {
   id: string
+  /** The cited file's name; `title` is what the reader sees */
+  filename: string
+  legal?: LegalCitation
   chunk_id: string
   number: number
   source: string
@@ -91,6 +97,7 @@ const INITIAL_STATE: MessageState = {
   status: 'connecting',
   content: '',
   finalized: false,
+  steps: [],
   sources: [],
   error: null,
   timestamp: Date.now(),
@@ -116,6 +123,9 @@ class StreamingStateBuilder {
         }
         break
       }
+      case 'step':
+        this.state.steps = upsertStep(this.state.steps, data)
+        break
       case 'parts':
         this.partSnapshot = data as typeof this.partSnapshot
         break
@@ -162,11 +172,15 @@ class StreamingStateBuilder {
 export function ensureFlatSources(rawSources: RawCitationItem[] | undefined): NormalizedCitationItem[] | undefined {
   if (!rawSources) return undefined
   return rawSources.map((citation, index) => {
-    const title = citation.filename || citation.title || 'Tài liệu'
+    const legal = legalCitation(citation)
+    const filename = citation.filename || citation.title || 'Tài liệu'
+    const title = legal ? [legal.documentNumber, citation.title].filter(Boolean).join(' ') : filename
     const text = citation.text || citation.content || ''
     const chunkId = citation.chunk_id || citation.id || `chunk-${index}`
     return {
       id: chunkId,
+      filename,
+      ...(legal ? { legal } : {}),
       chunk_id: chunkId,
       number: citation.number ?? index + 1,
       source: title,

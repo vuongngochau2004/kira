@@ -41,10 +41,8 @@ def source(page):
 async def test_documents_connections_bind_owner_and_history_outside_tool_schema():
     first = turn()
     second = replace(turn("admin"), history=[{"role": "user", "content": "Lịch đào tạo"}])
-    hits = {first.user_id: source(2), second.user_id: source(7)}
-    search = SimpleNamespace(
-        execute=AsyncMock(side_effect=lambda query, owner, limit: [hits[owner]])
-    )
+    shared = source(2)  # the legal corpus is the same for every user
+    search = SimpleNamespace(execute=AsyncMock(side_effect=lambda query, limit: [shared]))
 
     async def stream(messages, max_tokens):
         yield f"{messages[1]['content']} [1]."
@@ -69,7 +67,7 @@ async def test_documents_connections_bind_owner_and_history_outside_tool_schema(
             wire = result.structuredContent
             assert set(wire) == {"answer", "status", "citations", "sources", "summary"}
             part = builtin_part(documents.SERVER, "documents", wire)
-            hit = hits[context.user_id]
+            hit = shared
             assert part.text == part.summary == f"{context.history[0]['content']} [1]."
             assert part.evidence == [asdict(hit)]  # evidence crosses MCP as JSON
             assert part.citations[0]["document_id"] == hit.document_id
@@ -78,8 +76,7 @@ async def test_documents_connections_bind_owner_and_history_outside_tool_schema(
 
     await asyncio.gather(ask(first), ask(second))
     assert search.execute.await_count == llm.complete.await_count == 2
-    for context in (first, second):
-        search.execute.assert_any_await("Lịch công tác năm nay", context.user_id, limit=6)
+    search.execute.assert_any_await("Lịch công tác năm nay", limit=6)
 
 
 async def test_documents_permissions_apply_to_discovery_and_direct_call():

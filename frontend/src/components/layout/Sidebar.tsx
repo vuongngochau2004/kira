@@ -2,25 +2,24 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { FileText, MessageSquare, Search, SquarePen } from 'lucide-react'
+import { MessageSquare, Scale, Search, SquarePen } from 'lucide-react'
 import { LogoMark } from '@/components/common/LogoMark'
 import { IconButton } from '@/components/ui/icon-button'
 import { Kbd } from '@/components/ui/kbd'
 import { UserMenu } from '@/components/layout/UserMenu'
 import { useUiStore } from '@/components/layout/ui-store'
 import { useNewChat } from '@/components/layout/use-new-chat'
+import { useAuthStore } from '@/features/auth/store'
 import { RecentConversations } from '@/features/chat/components/RecentConversations'
 import { useConversationStore } from '@/features/chat/stores/conversation-store'
-import { useDocumentList } from '@/features/documents/hooks/use-document-list'
 import { useModKey } from '@/lib/use-mod-key'
 import { cn } from '@/lib/utils'
 
-function NavLink({ href, active, icon, label, count, onNavigate }: {
+function NavLink({ href, active, icon, label, onNavigate }: {
   href: string
   active: boolean
   icon: React.ReactNode
   label: string
-  count?: number
   onNavigate?: () => void
 }) {
   return (
@@ -35,19 +34,18 @@ function NavLink({ href, active, icon, label, count, onNavigate }: {
     >
       {icon}
       <span className="flex-1">{label}</span>
-      {count !== undefined && <span className="font-mono text-[11px]">{count}</span>}
     </Link>
   )
 }
 
-/** Navigation: new chat, search, the two views, recent conversations and the account. */
+/** Navigation: new chat, search, the chat view, the legal corpus for admins, recent conversations and the account. */
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname()
   const mod = useModKey()
   const newChat = useNewChat()
   const openPalette = useUiStore((state) => state.setPaletteOpen)
   const activeConversationId = useConversationStore((state) => state.activeConversationId)
-  const { data: documents } = useDocumentList()
+  const isAdmin = useAuthStore((state) => state.user?.role === 'admin')
 
   return (
     <nav aria-label="Thanh bên" className="flex h-full w-full flex-col gap-0.5 bg-sidebar px-2 py-2.5">
@@ -89,14 +87,15 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         label="Trò chuyện"
         onNavigate={onNavigate}
       />
-      <NavLink
-        href="/documents"
-        active={pathname.startsWith('/documents')}
-        icon={<FileText aria-hidden="true" />}
-        label="Tài liệu"
-        count={documents?.length}
-        onNavigate={onNavigate}
-      />
+      {isAdmin && (
+        <NavLink
+          href="/admin/legal"
+          active={pathname.startsWith('/admin/legal')}
+          icon={<Scale aria-hidden="true" />}
+          label="Kho luật"
+          onNavigate={onNavigate}
+        />
+      )}
 
       <p className="mb-1 mt-5 px-2.5 text-[11px] text-muted-foreground">Gần đây</p>
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">

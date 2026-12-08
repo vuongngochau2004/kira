@@ -15,6 +15,10 @@ from kira.db.models import Document
 from kira.providers.storage import MinioStorage
 
 MAX_MODEL_BYTES = 16 * 1024 * 1024
+# A file sent with the message may still be parsing; the turn waits for it (turn timeout: 180 s).
+READ_WAIT_SECONDS = 120
+READ_POLL_SECONDS = 1.0
+_BEING_READ = {DocumentStatus.UPLOADING.value, DocumentStatus.PROCESSING.value}
 
 
 class ReadUnavailableError(ContextUnavailableError):
@@ -75,6 +79,20 @@ class PinnedReadings:
         )
         entries, gaps = snapshot.entries(scope)
         return SourceRead(snapshot.digest, scope, entries, gaps)
+
+
+async def wait_until_read(
+    lookup: Callable[[list[UUID]], Awaitable[dict[UUID, Document]]], ids: list[UUID]
+) -> dict[UUID, Document]:
+    """Look the documents up again until none is still being read, or the wait runs out."""
+    deadline = asyncio.get_running_loop().time() + READ_WAIT_SECONDS
+    documents = await lookup(ids)
+    while any(item.status in _BEING_READ for item in documents.values()):
+        if asyncio.get_running_loop().time() >= deadline:
+            break
+        await asyncio.sleep(READ_POLL_SECONDS)
+        documents = await lookup(ids)
+    return documents
 
 
 def ensure_readable(document: Document) -> None:

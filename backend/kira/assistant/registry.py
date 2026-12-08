@@ -33,8 +33,8 @@ class Plugin:
     native_name: str | None = None
     diagram_basis: bool = False
     # Host context tools, advertised only when the turn scope has that context:
-    # "document" reads selected or discovered files, "document_search" discovers files.
-    context_kind: Literal["document", "document_search", "diagram"] | None = None
+    # "document" reads the files attached to the turn, "diagram" loads saved diagram versions.
+    context_kind: Literal["document", "diagram"] | None = None
     # Results carry the owner's private content, so later remote calls in the turn are refused.
     private_results: bool = False
     # Module-level hint for the Harness worker: (question, context_data, tools) -> (first, next).

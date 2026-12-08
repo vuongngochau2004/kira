@@ -55,6 +55,8 @@ async def create_message(
             "uncited",
             "turn_digest",
             "managed_private_context",
+            "steps",
+            "attachments",
         }
         validated_metadata = {
             key: value

@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kira.assistant.actions.service import DecisionError, decide_action
+from kira.assistant.conversations.messages import attachment_metadata
 from kira.assistant.conversations.repository import (
     DEFAULT_TITLE,
     create_conversation,
@@ -35,7 +36,7 @@ from kira.constants import (
 )
 from kira.db.models import User
 from kira.db.session import get_session
-from kira.deps import agent_registry, chat_service, chat_turn_scope
+from kira.deps import agent_registry, chat_service, chat_turn_scope, delete_document_service
 
 router = APIRouter()
 limit_chat_request = limit_user_requests("chat", maximum=60, window_seconds=60)
@@ -78,6 +79,7 @@ async def chat_stream(
             chat_service(current_user.role, conversation_id),
             scope=scope,
             key=key,
+            attachments=attachment_metadata(scope.selected_documents, request.document_ids),
         )
     )
 
@@ -214,6 +216,7 @@ async def delete_conversation_endpoint(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=ERR_CONVERSATION_NOT_FOUND
         )
+    await delete_document_service(db).delete_attachments(current_user.id, conv.id)
 
     return {"status": "success", "message": "Conversation deleted successfully"}
 

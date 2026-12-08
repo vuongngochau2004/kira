@@ -96,3 +96,22 @@ def test_standalone_clarification_displays_only_the_question_but_keeps_requested
     assert answer == "Bạn muốn tra thành phố nào?"
     example = '{"kind":"forecast","remaining":"example field"}'
     assert runtime._completion(example, 0) == example
+
+
+def test_a_trailing_envelope_after_prose_is_never_shown_raw():
+    prose = "Bạn muốn tôi vẽ quy trình của tài liệu này phải không?"
+    envelope = '{"kind":"clarification","remaining":"Bạn muốn tôi đọc tài liệu {tên} không?"}'
+    assert runtime._completion(f"{prose}\n\n{envelope}", 0) == prose
+    notice = runtime._completion(f"{prose}\n\n{envelope}", 1)
+    assert isinstance(notice, RemainingNotice) and notice.status == "clarification"
+    assert notice == "Bạn muốn tôi đọc tài liệu {tên} không?"
+
+
+def test_prose_after_context_only_reads_is_the_answer():
+    assert runtime._completion("Ba ngày làm việc.", 1, read_only=True) == "Ba ngày làm việc."
+    assert runtime._completion('{"kind":"complete"}', 1, read_only=True) == ""
+    assert runtime._completion('{"kind":"other"}', 1, read_only=True) == ""
+    reply = 'Ba ngày.\n\n{"kind":"complete"}'
+    assert runtime._completion(reply, 1, read_only=True) == "Ba ngày."
+    assert runtime._completion(reply, 1, read_only=False) == ""
+    assert runtime._completion("Arbitrary restatement", 1, read_only=False) == ""

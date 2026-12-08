@@ -16,6 +16,26 @@ TURN_CONTEXT_CHARS = 18000
 MAX_READ_RANGES = 8
 
 
+UNIT_NAMES = {"page": "trang", "block": "đoạn"}
+
+
+def describe_read(payload: dict) -> str:
+    """One line on a read batch: which file, how far, and whether it goes on."""
+    span = payload.get("range") or {}
+    unit = UNIT_NAMES.get(span.get("unit"), "vị trí")
+    locations = [entry["location"] for entry in payload.get("entries", [])]
+    text = str(payload.get("filename", ""))
+    if locations:
+        first, last = locations[0], locations[-1]
+        reached = f"{first}–{last}" if first != last else str(first)
+        text += f" · {unit} {reached}/{span.get('end')}"
+    if payload.get("next_cursor"):
+        text += " · còn tiếp"
+    if payload.get("missing_page_count"):
+        text += f" · thiếu {payload['missing_page_count']} trang"
+    return text
+
+
 @dataclass
 class OrderedRead:
     document: Document
@@ -47,7 +67,6 @@ class TurnScope:
         documents: dict[UUID, Document],
         lookup_documents: Callable[[list[UUID]], Awaitable[dict[UUID, Document]]],
         read_source: Callable[[Document, SourceRange | None], Awaitable[SourceRead]],
-        find_documents: Callable[[str], Awaitable[list[UUID]]],
         parents: dict[UUID, tuple[UUID, SavedDiagram]],
         selected_parent: DiagramReference | None,
         *,
@@ -60,36 +79,23 @@ class TurnScope:
         self.lookup_documents = lookup_documents
         self.read_source = read_source
         self.check_readable = check_readable
-        self.find_documents = find_documents
         self.parents = parents
         self.selected_parent = selected_parent
         self.more_parents = more_parents
         self.history = history
         self.exposed_private = bool(documents or parents or private_history)
         self.private = self.exposed_private
-        self._discovered: dict[UUID, Document] = {}
         self._reads: dict[UUID, OrderedRead] = {}
         self._cursors: dict[UUID, UUID] = {}
         self._loaded_parents: set[UUID] = set()
         self._read_problem: str | None = None
         self._failed_documents: dict[UUID, str] = {}
-        self._discovery_attempted = False
         self._context_chars = 0
         self._read_lock = asyncio.Lock()
 
     @property
     def read_problem(self) -> str | None:
         return self._read_problem
-
-    def discovery_fallback(self) -> tuple[bool, str] | None:
-        if not self._discovery_attempted or self._reads:
-            return None
-        if not self._discovered:
-            return False, "Chưa tìm thấy tài liệu phù hợp. Bạn có thể chọn tệp trong thư viện."
-        if len(self._discovered) > 1:
-            choices = "\n".join(f"- {item.filename}" for item in self._discovered.values())
-            return True, f"Bạn muốn dùng tài liệu nào?\n{choices}"
-        return None
 
     def model_context(self) -> str:
         if not (self.selected_documents or self.parents or self.more_parents):
@@ -125,15 +131,6 @@ class TurnScope:
             for key, item in documents.items()
         ]
 
-    async def discover(self, query: str) -> dict:
-        if self.selected_documents:
-            raise ContextUnavailableError("Hãy dùng tài liệu đã chọn cho lượt này.")
-        self._discovery_attempted = True
-        ids = await self.find_documents(query)
-        found = await self.lookup_documents(ids)
-        self._discovered = {item: found[item] for item in ids if item in found}
-        return {"documents": self._descriptions(self._discovered)}
-
     def _charge(self, data: dict) -> dict:
         size = len(json.dumps(data, ensure_ascii=False))
         if self._context_chars + size > TURN_CONTEXT_CHARS:
@@ -149,7 +146,7 @@ class TurnScope:
         return document
 
     async def _start_read(self, document_id: UUID | None, span: SourceRange | None) -> UUID:
-        authorized = self.selected_documents or self._discovered
+        authorized = self.selected_documents
         if document_id is None and len(authorized) == 1:
             document_id = next(iter(authorized))
         if document_id is None or document_id not in authorized:
@@ -177,7 +174,7 @@ class TurnScope:
         async with self._read_lock:
             cursor_read = self._cursors.get(cursor) if cursor else None
             resolved = self._reads[cursor_read].document.id if cursor_read else document_id
-            allowed = self.selected_documents or self._discovered
+            allowed = self.selected_documents
             if resolved is None and len(allowed) == 1:
                 resolved = next(iter(allowed))
             try:
@@ -229,7 +226,12 @@ class TurnScope:
             pages = ", ".join(map(str, state.gaps[:10]))
             self._read_problem = f"Chưa đọc đủ tài liệu. Thiếu nội dung ở trang {pages}."
         elif remaining:
-            self._read_problem = "Chưa đọc hết phạm vi tài liệu đã chọn."
+            span = state.source.range
+            self._read_problem = (
+                f"Chưa đọc hết {state.document.filename} (dừng ở {UNIT_NAMES[span.unit]} "
+                f"{state.entries[state.index].location}/{span.end}), "
+                "nên chưa dùng được toàn bộ tài liệu."
+            )
         elif all(read.exposed for read in self._reads.values()):
             self._read_problem = None
         return payload
@@ -245,9 +247,7 @@ class TurnScope:
     async def diagram_sources(
         self, basis: DiagramBasis | None
     ) -> tuple[UUID | None, list[DiagramSource]]:
-        if basis is None and (
-            self.selected_documents or self.parents or self._reads or self._discovery_attempted
-        ):
+        if basis is None and (self.selected_documents or self.parents or self._reads):
             raise ContextUnavailableError("Hãy khai báo rõ nguồn hoặc phiên bản cha của sơ đồ.")
         if basis is None:
             return None, []

@@ -8,7 +8,6 @@ CREATE = "diagrams__create_diagram"
 GET = "diagrams__get_diagram"
 # The knowledge capability's ordered-reading tools, named as the model sees them.
 READ = "documents__read_document"
-FIND = "documents__find_documents"
 
 _DRAW = re.compile(
     r"\b(vẽ|lập|tạo|dựng|draw|create)\b.*\b(sơ đồ|lưu đồ|quy trình|flowchart)\b", re.S
@@ -20,7 +19,6 @@ _DOCUMENT_SOURCE = re.compile(
     r"(?:cái |bản |the )?(tài liệu|tệp|hồ sơ|file|attachment|document)\b"
     r"|\b(đã chọn|được chọn|đính kèm|attached|selected file)\b"
 )
-_LIBRARY = re.compile(r"\b(công ty|cơ quan|thư viện|nội bộ|company|library)\b")
 _IGNORE = re.compile(r"bỏ qua (tệp|tài liệu|file)|ignore (the )?(attachment|file)")
 _NO_DRAW = re.compile(
     r"\b(đừng|không|không cần|không muốn|chưa cần|cách|how to|do not|don.t) (vẽ|tạo|lập|draw|create)\b"
@@ -57,8 +55,6 @@ def diagram_route(
         first = CREATE
     elif draw and len(selected) == 1 and from_source:
         first = READ
-    elif draw and not selected and (from_source or _LIBRARY.search(text)):
-        first = FIND
 
     if first not in available:
         first = None
@@ -68,16 +64,8 @@ def diagram_route(
     def next_step(messages: list[dict]) -> tuple[str | None, str]:
         name, receipt = _last_receipt(messages)
         context_result = receipt.get("context")
-        if name == FIND and isinstance(context_result, dict):
-            files = context_result.get("documents", [])
-            if len(files) == 1:
-                return READ, "Đã xác định đúng một tệp. Gọi công cụ đọc với document_id trả về."
-            return (
-                None,
-                "Chọn nguồn theo thông tin yêu cầu; nếu còn nhiều bản phù hợp, hỏi người dùng.",
-            )
         if name == READ and isinstance(context_result, dict):
-            return _after_read(context_result, messages, len(selected), first)
+            return _after_read(context_result, len(selected), first)
         if name == GET and isinstance(context_result, dict) and context_result.get("version_id"):
             requires_source = bool(selected and from_source)
             return None if requires_source else CREATE, (
@@ -124,21 +112,13 @@ def _last_receipt(messages: list[dict]) -> tuple[str | None, dict]:
     return name, receipt if isinstance(receipt, dict) else {}
 
 
-def _after_read(
-    result: dict, messages: list[dict], selected_count: int, first: str | None
-) -> tuple[str | None, str]:
+def _after_read(result: dict, selected_count: int, first: str | None) -> tuple[str | None, str]:
     if result.get("missing_page_count") or result.get("reason"):
         return None, "Nguồn chưa đọc đủ. Nêu trang hoặc phần còn thiếu. Chưa vẽ sơ đồ hoàn chỉnh."
     if result.get("next_cursor"):
         return READ, "Còn nội dung. Gọi lại công cụ đọc với duy nhất trường cursor từ next_cursor."
     if result.get("read_ref"):
-        discovered_one = any(
-            name == FIND and len((reply.get("context") or {}).get("documents", [])) == 1
-            for index, item in enumerate(messages[:-1], 1)
-            if item["role"] == "tool"
-            for name, reply in [_last_receipt(messages[:index])]
-        )
-        forced = CREATE if (first == READ and selected_count == 1) or discovered_one else None
+        forced = CREATE if first == READ and selected_count == 1 else None
         return forced, (
             "Nguồn đã đọc đủ, read_ref là mã xác nhận. Nếu đủ các nguồn được yêu cầu, "
             "gọi công cụ vẽ, dùng basis.kind=documents và basis.reads=[read_ref]. "

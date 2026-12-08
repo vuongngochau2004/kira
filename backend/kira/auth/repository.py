@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kira.db.models import User
@@ -33,6 +33,17 @@ class SqlAlchemyUserAccountRepository:
             .where(User.is_active.is_(True))
         )
         return result.scalar_one_or_none()
+
+    async def set_role(self, email: str, role: str) -> bool:
+        """Give the active account with this email ``role``; False when there is none."""
+        result = await self._db.execute(
+            update(User)
+            .where(User.email == email, User.deleted_at.is_(None))
+            .values(role=role)
+            .returning(User.id)
+        )
+        await self._db.commit()
+        return result.scalar_one_or_none() is not None
 
     async def create(self, *, email: str, hashed_password: str, full_name: str | None) -> Any:
         user = User(

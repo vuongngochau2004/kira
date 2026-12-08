@@ -29,6 +29,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     if [ -f uv.lock ]; then uv sync --frozen --no-install-project --extra models; \
     else uv sync --no-install-project --extra models; fi
 
+# VietOCR weights placed in weights/ are used as they are (checked against the SHA-256 in engine.py);
+# with that folder empty, the build downloads them.
+COPY weights/ /models/vietocr/
+
 # Download the models (not loaded: the build has no GPU driver).
 COPY ocr_server/ ocr_server/
 RUN --mount=type=cache,target=/root/.cache/uv \

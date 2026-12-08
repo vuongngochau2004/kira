@@ -32,6 +32,11 @@ class FakePages:
     async def original(self, document_id: uuid.UUID, user_id: uuid.UUID) -> StoredFile:
         return StoredFile("Quyết định 1280.pdf", b"%PDF", "application/pdf")
 
+    async def text(self, document_id: uuid.UUID, user_id: uuid.UUID) -> str:
+        if document_id != DOC:
+            raise PageNotAvailableError("document has not been parsed")
+        return "# Quy trình"
+
 
 class FakeLifecycle:
     def __init__(self, error: Exception | None = None) -> None:
@@ -47,6 +52,10 @@ class FakeLifecycle:
 class FakeRepository:
     def __init__(self, document: Any) -> None:
         self.document, self.task_ids = document, []
+        self.conversations: set[uuid.UUID] = set()
+
+    async def owns_conversation(self, user_id: uuid.UUID, conversation_id: uuid.UUID) -> bool:
+        return conversation_id in self.conversations
 
     async def get_document(self, document_id: uuid.UUID, user_id: uuid.UUID) -> Any:
         return self.document
@@ -72,12 +81,12 @@ def _client(monkeypatch, document: Any = None) -> tuple[TestClient, FakeReposito
     repository = FakeRepository(document)
     monkeypatch.setattr(documents_router, "document_pages_service", lambda db: FakePages())
     monkeypatch.setattr(documents_router, "document_repository", lambda db: repository)
-    monkeypatch.setattr(documents_router, "_enqueue_index", lambda d, u: "task-1")
     monkeypatch.setattr(documents_router, "_enqueue_parse", lambda d, u: "task-parse")
     app = FastAPI()
     app.include_router(documents_router.router, prefix="/documents")
     app.dependency_overrides[get_current_user] = lambda: USER
     app.dependency_overrides[get_session] = lambda: None
+    app.dependency_overrides[documents_router.limit_document_upload] = lambda: None
     return TestClient(app), repository
 
 
@@ -101,29 +110,6 @@ def test_page_image_is_a_cacheable_png_and_missing_pages_are_404(monkeypatch) ->
     assert image.headers["content-type"] == "image/png"
     assert image.headers["cache-control"] == "private, max-age=3600"
     assert missing.status_code == 404 and too_big.status_code == 422
-
-
-def test_reindex_queues_the_index_stage_for_a_parsed_document(monkeypatch) -> None:
-    document = SimpleNamespace(id=DOC, status="completed", parser_version=1)
-    client, repository = _client(monkeypatch, document)
-
-    response = client.post(f"/documents/{DOC}/reindex")
-
-    assert response.status_code == 200 and response.json()["processing_task_id"] == "task-1"
-    assert repository.task_ids == ["task-1"]
-
-
-def test_reindex_refuses_active_or_unparsed_documents(monkeypatch) -> None:
-    for document in (
-        SimpleNamespace(id=DOC, status="processing", parser_version=1),
-        SimpleNamespace(id=DOC, status="failed", parser_version=None),
-    ):
-        client, repository = _client(monkeypatch, document)
-        assert client.post(f"/documents/{DOC}/reindex").status_code == 409
-        assert repository.task_ids == []
-
-    client, _ = _client(monkeypatch, None)
-    assert client.post(f"/documents/{DOC}/reindex").status_code == 404
 
 
 def test_process_queues_parsing_unless_the_document_is_busy(monkeypatch) -> None:
@@ -190,3 +176,45 @@ def test_a_broker_failure_fails_the_document_instead_of_leaving_it_processing(mo
 
     assert client.post(f"/documents/{DOC}/process").status_code == 503
     assert document.status == "failed" and repository.task_ids == []
+
+
+class FakeUpload:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def execute(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        return SimpleNamespace(
+            id=DOC, filename=kwargs["filename"],
+            conversation_id=kwargs["conversation_id"], file_type=kwargs["file_type"],
+            file_size=len(kwargs["content"]), status="uploading", stage=None, chunk_count=0,
+            page_count=None, ocr_page_count=None, error_message=None, processing_task_id=None,
+            created_at=SimpleNamespace(isoformat=lambda: "t"),
+            updated_at=SimpleNamespace(isoformat=lambda: "t"),
+        )  # fmt: skip
+
+
+def test_upload_attaches_files_only_to_an_owned_conversation(monkeypatch) -> None:
+    client, repository = _client(monkeypatch, SimpleNamespace(id=DOC, status="uploading"))
+    upload = FakeUpload()
+    monkeypatch.setattr(documents_router, "upload_document_service", lambda db: upload)
+    owned, foreign = uuid.uuid4(), uuid.uuid4()
+    repository.conversations.add(owned)
+    file = {"file": ("a.md", b"# A", "text/markdown")}
+
+    refused = client.post("/documents/upload", files=file, data={"conversation_id": str(foreign)})
+    accepted = client.post("/documents/upload", files=file, data={"conversation_id": str(owned)})
+
+    assert refused.status_code == 404
+    assert accepted.status_code == 201 and accepted.json()["conversation_id"] == str(owned)
+    assert [call["conversation_id"] for call in upload.calls] == [owned]
+
+
+def test_text_is_markdown_and_a_document_being_read_is_409(monkeypatch) -> None:
+    client, _ = _client(monkeypatch)
+
+    response = client.get(f"/documents/{DOC}/text")
+    pending = client.get(f"/documents/{uuid.uuid4()}/text")
+
+    assert response.status_code == 200 and response.json() == {"markdown": "# Quy trình"}
+    assert pending.status_code == 409

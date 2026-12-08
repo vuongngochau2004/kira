@@ -230,7 +230,7 @@ make db-revision MSG="add column x"
 make test-backend      # pytest -m "not integration"
 make test-integration  # needs make infra
 make test-frontend     # vitest
-make test-ocr / lint-ocr     # OCR server (no models needed)
+make lint-ocr test-ocr # OCR lint, formatting check and tests (no models needed)
 make lint              # ruff + eslint
 make format            # ruff format + eslint --fix
 make deploy / deploy-stop   # app + OCR in Docker; TEI and LLM via URLs in .env
@@ -239,46 +239,79 @@ make eval-docs EVAL_USER=you@org   # golden set against the running stack (eval/
 
 Run `make eval-docs` before and after any change to ingestion, retrieval or prompts and compare the reports.
 
-Package managers: backend uses uv locally (`uv sync --extra dev`) but CI installs with `pip install -e ".[dev]"`;
-the venv may be `backend/.venv` or the repo-root `.venv` (the Makefile picks whichever exists). Frontend uses
-npm (`package-lock.json`; CI runs `npm ci --legacy-peer-deps`, Node 20). OCR uses `uv run --extra dev`.
-The repo-root `src/`, `tests/`, `uv.lock` are untracked pre-rebuild leftovers - ignore them.
+### Toolchains
 
-Running one test:
+| Component | Local setup | CI setup |
+|---|---|---|
+| Backend | Python 3.12, FastAPI, uv via `make install-backend` | Python 3.12, `pip install -e ".[dev]"` and `pip install types-redis` |
+| OCR | Python 3.12, FastAPI, uv. `make test-ocr` installs the dev extra for tests. | Python 3.12, `pip install -e ".[dev]"` |
+| Frontend | Next.js 16, React 19, TypeScript, npm via `make install-frontend` | Node 20, `npm ci --legacy-peer-deps` in `frontend/` |
+
+Each Python service declares dependencies in its own `pyproject.toml`. The only tracked dependency
+lockfile is `frontend/package-lock.json`. Ignore the pre-rebuild `src/`, `tests/` and `uv.lock` at the repo root.
+
+### Running tests
+
+Run each example from the repo root. The backend Makefile prefers `backend/.venv` and falls back to
+the root `.venv`. If using the root venv, replace `.venv/bin/python` with `../.venv/bin/python` in the backend example.
 
 ```bash
-cd backend && ../.venv/bin/python -m pytest tests/unit/capabilities/knowledge/search/test_sparse.py::test_name   # or backend/.venv
-cd frontend && npx vitest run src/features/chat/api.test.ts -t "name"
-cd ocr && uv run --extra dev pytest tests/test_segments.py -k name
+(cd backend && .venv/bin/python -m pytest tests/unit/capabilities/knowledge/search/test_sparse.py::test_empty_text_gives_an_empty_vector)
+(cd frontend && npm test -- src/features/chat/api.test.ts -t 'uses backend limit/offset')
+(cd ocr && uv run --extra dev pytest tests/test_segments.py::test_short_line_is_not_cut)
 ```
 
-Test layout: backend `backend/tests/unit/<feature>/test_*.py` (pytest, `asyncio_mode = auto`, integration tests
-in `tests/integration/` marked `@pytest.mark.integration`); frontend `*.test.ts(x)` colocated under `src/`
-(vitest, jsdom); OCR `ocr/tests/test_*.py`.
+| Suite | Location and naming | Root command |
+|---|---|---|
+| Backend unit | `backend/tests/unit/<feature>/test_*.py` mirrors `kira/<feature>/`. Use `test_*` functions. | `make test-backend` |
+| Backend integration | `backend/tests/integration/**/test_*.py`, marked `pytest.mark.integration` | `make test-integration` |
+| Frontend | Colocate `*.test.ts` or `*.test.tsx` with source in `frontend/src/`. Vitest uses jsdom. | `make test-frontend` |
+| OCR | `ocr/tests/test_*.py`, with `test_*` functions | `make test-ocr` |
+
+`make test` runs backend unit and frontend tests. Run all four suites locally with the following commands.
+
+```bash
+make infra
+make test test-ocr test-integration
+```
+
+Three integration checks require explicit opt-in. Set `RUN_INTEGRATION=1` for the Docker provider check,
+`RUN_EMBEDDING_INTEGRATION=1` for a running TEI embedding server, and `RUN_COMPARISON_INTEGRATION=1`
+for the synthetic document pair with `KIRA_COMPARE_USER`, `KIRA_COMPARE_A` and `KIRA_COMPARE_B` configured.
 
 ## Verification Before Committing
 
-These mirror `.github/workflows/ci.yml` (runs on push/PR to `main` and `develop`), which gates merges.
+GitHub Actions runs the following checks on pushes and PRs targeting `main` or `develop`.
+The exact commands and environment are in [the CI workflow](.github/workflows/ci.yml).
 
-Backend (from `backend/`, CI env sets `JWT_SECRET_KEY` and `APP_ENV=test`, plus a Redis service):
+**Backend** — run in `backend/` with the backend venv active. CI supplies Redis, `APP_ENV=test`
+and a test `JWT_SECRET_KEY`. It exercises two Harness integration files separately, then checks
+that the shared API/worker image loads the MCP and Harness packages and registers the documents plugin.
 
 ```bash
 ruff check kira tests
 ruff format --check kira tests
 mypy kira
 pytest -m "not integration"
+pytest -q tests/integration/test_agent_harness.py tests/integration/test_comparison_harness.py
+docker build -t kira-backend:ci .
+docker run --rm -e APP_ENV=test -e JWT_SECRET_KEY=ci-test-secret-key-32-characters-minimum kira-backend:ci \
+  python -c 'import mcp, deepseek_harness; from kira.deps import agent_registry; assert "documents" in agent_registry().authorized("user")'
 ```
 
-OCR (from `ocr/`): `ruff check .`, `ruff format --check .`, `pytest` (or `make lint-ocr test-ocr`).
+**OCR** — use `make lint-ocr test-ocr` from the repo root. CI runs `ruff check .`,
+`ruff format --check .` and `pytest` in `ocr/`. The OCR job has no separate typecheck or image build.
 
-Frontend (from `frontend/`):
+**Frontend** — run in `frontend/`.
 
 ```bash
-npm run lint          # eslint src/
+npm run lint
 npx tsc --noEmit
-npm test              # vitest run
+npm test
 npm run build
 ```
+
+From the repo root, `make lint` runs backend Ruff lint and frontend ESLint. `make build` runs the frontend build.
 
 Run the full suites when touching auth, DB models, document processing, retrieval, SSE shapes,
 providers or the frontend API clients.
@@ -300,8 +333,9 @@ providers or the frontend API clients.
 
 ## Git
 
-- Default branch `main`. Branch off `main` as `<type>/<topic>` (`feat/ocr-server`, `fix/...`, `docs/...`) and
-  open a PR to `main`. `develop` still exists but is stale (last commit 2026-10-18, 52 commits behind `main`).
+- `origin/HEAD` points to `main`. Start feature branches from the latest `main`, name them
+  `feat/<topic>` (for example, `feat/ocr-server`), and open the PR against `main`.
+  Use the same `<type>/<topic>` naming convention for other changes (`fix/...`, `docs/...`).
 - Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`), imperative mood.
 - Check `git status --short` before editing; never revert unrelated user changes.
 - Never commit `.env`, credentials or tokens.

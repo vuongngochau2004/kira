@@ -17,7 +17,9 @@ class FakeRepository:
             storage_path="u/doc.md",
             file_type=file_type,
             filename="quy-trinh.md",
+            legal=None,
         )
+        self.legal_updates: list[dict] = []
         self.statuses: list[dict[str, Any]] = []
         self.parse_result: tuple | None = None
         self.rows: list[dict] | None = None
@@ -29,6 +31,9 @@ class FakeRepository:
         self.statuses.append(kwargs)
         if self.document.status != DocumentStatus.CANCELLED.value:
             self.document.status = kwargs["status"]
+
+    async def update_legal(self, document_id: uuid.UUID, values: dict) -> None:
+        self.legal_updates.append(values)
 
     async def record_parse_result(self, *args: Any) -> None:
         self.parse_result = args
@@ -116,6 +121,8 @@ async def test_parse_stores_the_document_model_and_page_statistics() -> None:
         "stage": "parsing",
     }
     assert repository.parse_result == (DOC_ID, 0, 0, model.version)
+    # An attachment is ready once parsed: it is never indexed.
+    assert repository.statuses[-1] == {"document_id": DOC_ID, "status": "completed"}
 
 
 async def test_parse_fails_a_document_without_text_and_unindexes_it() -> None:
@@ -157,6 +164,49 @@ async def test_index_writes_vectors_then_rows_and_completes() -> None:
         "status": "completed",
         "chunk_count": 1,
     }
+
+
+LEGAL = {"number": "45/2019/QH14", "title": "Bộ luật Lao động", "status": "HHL1P"}
+
+
+async def test_parse_queues_indexing_only_for_a_legal_document() -> None:
+    repository = FakeRepository()
+    repository.document.legal = LEGAL
+    storage = FakeStorage({"u/doc.md": "Điều 1. Phạm vi\nNội dung.".encode()})
+
+    result = await ParseDocument(repository, storage, NoOCR(), FakeVectorStore()).execute(
+        DOC_ID, USER_ID
+    )
+
+    assert result.success and result.needs_index
+    assert all(status["status"] != "completed" for status in repository.statuses)
+
+
+async def test_a_legal_document_is_indexed_per_article_with_its_validity() -> None:
+    repository = FakeRepository(status=DocumentStatus.PROCESSING.value)
+    repository.document.legal = LEGAL
+    model = DocumentModel(
+        parser="html",
+        paginated=False,
+        blocks=[
+            Block(
+                id="b0", page=1, kind=BlockKind.HEADING, text="Điều 35. Quyền đơn phương", level=4
+            ),
+            Block(id="b1", page=1, kind=BlockKind.PARAGRAPH, text="1. Người lao động có quyền."),
+        ],
+    )
+    storage = FakeStorage({model_key("u/doc.md"): model.to_json()})
+    vectors = FakeVectorStore()
+
+    result = await _indexer(repository, storage, vector_store=vectors).execute(DOC_ID, USER_ID)
+
+    assert result.success
+    [point] = vectors.points
+    assert point.payload | {"legal": True} == point.payload
+    assert (point.payload["in_force"], point.payload["number"]) == (True, "45/2019/QH14")
+    assert point.payload["provision"] == "D35"
+    assert repository.rows and repository.rows[0]["metadata"]["provision"] == "D35"
+    assert repository.legal_updates == [{"parser_warnings": []}]
 
 
 async def test_index_stops_for_a_cancelled_document() -> None:

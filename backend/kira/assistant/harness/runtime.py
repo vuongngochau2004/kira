@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import signal
 import sys
 import tempfile
@@ -42,12 +43,36 @@ class RemainingNotice(str):
     status: Literal["unavailable", "clarification", "outline", "success"] = "clarification"
 
 
-def _completion(answer: str, calls: int) -> str:
-    fallback = "" if calls else answer
+_COMPLETE = re.compile(r'\s*\{\s*"kind"\s*:\s*"complete"\s*\}\s*$')
+
+
+def _completion(answer: str, calls: int, *, read_only: bool = False) -> str:
+    notice = _envelope(answer)
+    if notice is not None:
+        return notice
+    # A small model may write prose and then the envelope: never show the JSON itself.
+    text = answer.rstrip()
+    decoder = json.JSONDecoder()
+    for start in (i for i, char in enumerate(text) if char == "{"):
+        try:
+            _, end = decoder.raw_decode(text, start)
+        except ValueError:
+            continue
+        if end == len(text) and (notice := _envelope(text[start:])) is not None:
+            prose = text[:start].strip()
+            return notice if calls or not prose else prose
+    if not calls:
+        return answer
+    # Context-only reads show nothing to the user, so the model's prose is the answer.
+    prose = _COMPLETE.sub("", answer).strip() if read_only else ""
+    return "" if '"kind"' in prose else prose
+
+
+def _envelope(answer: str) -> RemainingNotice | None:
     try:
         value = json.loads(answer)
     except ValueError:
-        return fallback
+        return None
     if (
         isinstance(value, dict)
         and set(value) == {"kind", "remaining"}
@@ -63,7 +88,7 @@ def _completion(answer: str, calls: int) -> str:
                 "answer": "success",
             }[value["kind"]]
             return notice
-    return fallback
+    return None
 
 
 class ToolHost:
@@ -75,6 +100,7 @@ class ToolHost:
         self.call = call
         self.max_calls = max_calls
         self.calls = 0
+        self.shown_result = False
         self.first_listed: float | None = None
         self.first_call: float | None = None
         self.last_receipt: float | None = None
@@ -104,7 +130,9 @@ class ToolHost:
         if self.first_call is None:
             self.first_call = started
         try:
-            return await self.call(name, args)
+            receipt = await self.call(name, args)
+            self.shown_result |= "context" not in receipt
+            return receipt
         finally:
             self.last_receipt = time.monotonic()
             duration = self.last_receipt - started
@@ -270,7 +298,7 @@ class Runtime:
             trace.update(reply.get("trace", {}))
             if reply.get("error") or not isinstance(reply.get("answer"), str):
                 raise HarnessError(reply.get("error", "runtime"))
-            return _completion(reply["answer"], host.calls)
+            return _completion(reply["answer"], host.calls, read_only=not host.shown_result)
         except TimeoutError:
             trace["failure_stage"] = "deadline"
             raise

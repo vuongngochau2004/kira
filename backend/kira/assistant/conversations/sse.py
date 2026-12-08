@@ -1,7 +1,8 @@
 """Server-Sent Events for one chat turn.
 
 Every event is ``data: {"type": ..., "data": ...}``. Types, in order:
-``status`` {stage: searching|generating|tool, label?} -> ``token`` {text}* ->
+``status`` {stage: searching|generating|tool, label?} and ``step`` {index, label, state, detail}
+(one tool call; a later event with the same index replaces it) -> ``token`` {text}* ->
 optional ``parts`` {version, parts} -> ``citations`` {citations} ->
 ``done`` {conversation_id, message_id}; or ``error`` {message} instead of the last two.
 The turn is saved only after the answer completed; a failure or a client disconnect saves nothing.
@@ -73,6 +74,7 @@ async def stream_chat_events(
     *,
     scope: TurnScope | None = None,
     key: TurnKey | None = None,
+    attachments: list[dict] | None = None,
 ) -> AsyncIterator[str]:
     history = (
         scope.history
@@ -96,7 +98,7 @@ async def stream_chat_events(
                     final = event.data
                     if not wait_for_save:
                         yield _event("citations", {"citations": final["citations"]})
-                elif not wait_for_save or event.kind == "status":
+                elif not wait_for_save or event.kind in ("status", "step"):
                     yield _event(event.kind, event.data)
         if final is None:
             raise RuntimeError("answer workflow ended without a result")
@@ -115,6 +117,7 @@ async def stream_chat_events(
                 metadata,
                 db,
                 **({"message_id": key.message_id} if key is not None else {}),
+                **({"user_metadata": {"attachments": attachments}} if attachments else {}),
             )
         except IntegrityError as exc:
             if key is None or not is_message_pk_conflict(exc):

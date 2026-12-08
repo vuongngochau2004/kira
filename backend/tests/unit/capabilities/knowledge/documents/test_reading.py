@@ -13,6 +13,7 @@ from kira.capabilities.knowledge.documents.reading import (
     PinnedReadings,
     ReadUnavailableError,
     StoredReading,
+    wait_until_read,
 )
 from kira.db.models import Document
 
@@ -60,3 +61,29 @@ async def test_a_missing_or_empty_snapshot_is_a_clarification() -> None:
         await PinnedReadings(missing).read(document, None)
     with pytest.raises(ReadUnavailableError, match="không có nội dung"):
         await PinnedReadings(empty).read(document, None)
+
+
+async def test_a_turn_waits_for_an_attachment_still_being_read(monkeypatch) -> None:
+    monkeypatch.setattr("kira.capabilities.knowledge.documents.reading.READ_POLL_SECONDS", 0)
+    document_id = uuid4()
+    statuses = iter(["uploading", "processing", "completed"])
+
+    async def lookup(ids: list) -> dict:
+        return {key: Document(id=key, status=next(statuses)) for key in ids}
+
+    found = await wait_until_read(lookup, [document_id])
+
+    assert found[document_id].status == "completed"
+
+
+async def test_the_wait_for_an_attachment_is_bounded(monkeypatch) -> None:
+    monkeypatch.setattr("kira.capabilities.knowledge.documents.reading.READ_POLL_SECONDS", 0)
+    monkeypatch.setattr("kira.capabilities.knowledge.documents.reading.READ_WAIT_SECONDS", 0)
+    document_id = uuid4()
+
+    async def lookup(ids: list) -> dict:
+        return {key: Document(id=key, status="processing") for key in ids}
+
+    found = await wait_until_read(lookup, [document_id])
+
+    assert found[document_id].status == "processing"

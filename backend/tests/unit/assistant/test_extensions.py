@@ -84,6 +84,8 @@ def passage(owner, document, topic, page):
         sparse=encode_document(topic),
         payload={
             "user_id": str(owner),
+            "legal": True,
+            "in_force": True,
             "document_id": document,
             "filename": "quy-che.pdf",
             "page_start": page,
@@ -139,23 +141,20 @@ def async_session(session):
     )
 
 
-async def test_configured_extension_and_two_document_calls_round_trip_per_owner(
+async def test_configured_extension_and_two_corpus_calls_round_trip_for_each_user(
     monkeypatch, message_db
 ):
     owners = [uuid4(), uuid4()]
     conversations = [uuid4(), uuid4()]
-    manuscripts = []
-    for index, owner in enumerate(owners):
-        document = str(uuid4())
-        manuscripts.append(
-            [passage(owner, document, topic, 10 * index + p) for p, topic in enumerate(TOPICS, 2)]
-        )
+    # The legal corpus is shared: both users cite the same passages; their chats stay apart.
+    corpus = [passage(uuid4(), str(uuid4()), topic, page) for page, topic in enumerate(TOPICS, 2)]
     client = AsyncQdrantClient(location=":memory:")
     store = QdrantVectorStore(client, "same_filename", 2)
     try:
-        await store.upsert([chunk for document in manuscripts for chunk in document])
+        await store.upsert(corpus)
         registry = configured_registry(monkeypatch, answer_with(store), enabled=True)
-        for owner, cid, chunks in zip(owners, conversations, manuscripts, strict=True):
+        for owner, cid in zip(owners, conversations, strict=True):
+            chunks = corpus
             agent = AgentChat(registry, MixedRuntime(), role="admin", conversation_id=cid)
             with Session(message_db) as session:
                 session.add(Conversation(id=cid, user_id=owner, title="Existing chat"))
@@ -179,7 +178,9 @@ async def test_configured_extension_and_two_document_calls_round_trip_per_owner(
                 assert user.role == "user" and assistant.role == "assistant"
                 assert str(assistant.id) == live["done"]["message_id"]
                 assert assistant.content == live["token"]["text"]
-                assert assistant.meta_data == {"parts_version": 1, "parts": live["parts"]["parts"]}
+                assert assistant.meta_data["parts_version"] == 1
+                assert assistant.meta_data["parts"] == live["parts"]["parts"]
+                assert [step["state"] for step in assistant.meta_data["steps"]] == ["done"] * 3
                 assert assistant.meta_data["parts"][1]["attribution"] == "Directory"
                 assert assistant.sources == live["citations"]["citations"]
                 for n, (ref, chunk) in enumerate(zip(assistant.sources, chunks, strict=True), 1):

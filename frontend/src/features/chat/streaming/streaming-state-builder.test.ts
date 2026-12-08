@@ -7,6 +7,18 @@ const CITATION = {
 }
 
 describe('StreamingStateBuilder', () => {
+  it('follows each tool call from running to its result', () => {
+    const builder = createStreamingStateBuilder()
+    builder.processChunk('step', { index: 0, label: 'Đọc tài liệu', state: 'running' })
+    builder.processChunk('step', { index: 0, label: 'Đọc tài liệu', state: 'done', detail: 'a.md · đoạn 1/3' })
+    builder.processChunk('step', { index: 1, label: 'Tạo sơ đồ', state: 'running' })
+
+    expect(builder.getState().steps).toEqual([
+      { label: 'Đọc tài liệu', state: 'done', detail: 'a.md · đoạn 1/3' },
+      { label: 'Tạo sơ đồ', state: 'running', detail: '' },
+    ])
+  })
+
   it('accumulates tokens, takes citations and finalizes on done', () => {
     const builder = createStreamingStateBuilder()
     builder.processChunk('status', { stage: 'searching' })

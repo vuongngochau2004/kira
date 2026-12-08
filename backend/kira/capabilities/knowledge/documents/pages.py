@@ -1,13 +1,14 @@
-"""A user's stored document: page information, page images (citation previews) and the original file."""
+"""A user's stored document: page information, page images, its text and the original file."""
 
 import asyncio
 import mimetypes
+import re
 from dataclasses import asdict
 from uuid import UUID
 
 import pymupdf
 
-from kira.capabilities.knowledge.documents.ingestion.model import DocumentModel
+from kira.capabilities.knowledge.documents.ingestion.model import BlockKind, DocumentModel
 from kira.capabilities.knowledge.documents.reading import load_stored_model
 from kira.capabilities.knowledge.documents.repository import DocumentRepository
 from kira.capabilities.knowledge.documents.schemas import (
@@ -26,6 +27,24 @@ def _render(data: bytes, page: int, zoom: float) -> bytes:
         if not 1 <= page <= len(pdf):
             raise PageNotAvailableError(f"page {page} of {len(pdf)}")
         return pdf[page - 1].get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).tobytes("png")
+
+
+# A list item that already carries its marker ("1.", "a)", "-", "•") keeps it.
+LIST_MARKER = re.compile(r"^(\d+|[a-zA-Z])[.)]\s|^[-*+•]\s")
+
+
+def _markdown(model: DocumentModel) -> str:
+    lines = []
+    for block in model.blocks:
+        text = block.text.strip()
+        if not text or block.kind in (BlockKind.HEADER, BlockKind.FOOTER):
+            continue
+        if block.kind == BlockKind.HEADING:
+            text = f"{'#' * min(max(block.level, 1), 6)} {text}"
+        elif block.kind == BlockKind.LIST_ITEM and not LIST_MARKER.match(text):
+            text = f"- {text}"
+        lines.append(text)
+    return "\n\n".join(lines)
 
 
 class DocumentPages:
@@ -91,6 +110,11 @@ class DocumentPages:
             ocr_confidence=info.ocr_confidence,
             error=info.error,
         )
+
+    async def text(self, document_id: UUID, user_id: UUID) -> str:
+        """The parsed document as Markdown, for showing a file the browser cannot display."""
+        document = await self._document(document_id, user_id)
+        return _markdown(await self._model(document))
 
     async def original(self, document_id: UUID, user_id: UUID) -> StoredFile:
         """The uploaded file as the user sent it."""

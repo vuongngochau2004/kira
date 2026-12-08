@@ -8,14 +8,14 @@ from kira.assistant.registry import Plugin
 from kira.assistant.schemas import Part, TurnContext
 from kira.assistant.sources import SourceRange
 from kira.capabilities.knowledge.answer import AnswerQuestion
-from kira.capabilities.knowledge.documents.reading import ReadUnavailableError
+from kira.capabilities.knowledge.routing import attachment_route
 from kira.capabilities.services import Services
 
 
 class DocumentQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: str = Field(
-        min_length=1, max_length=5000, description="The internal document question in Vietnamese"
+        min_length=1, max_length=5000, description="The legal question in Vietnamese"
     )
 
 
@@ -42,29 +42,9 @@ SERVER = BuiltinServer("documents", _encode, _decode)
 
 def create_workflow(answers: AnswerQuestion) -> Plugin:
     async def answer(args: DocumentQuestion, context: TurnContext) -> Part:
-        scope = context.scope
-        selected = scope.selected_documents if scope is not None else {}
-        if (
-            scope
-            and selected
-            and set(await scope.lookup_documents(list(selected))) != set(selected)
-        ):
-            raise ReadUnavailableError("Không thể đọc tài liệu đã chọn.")
-        events = (
-            answers.stream(
-                args.query, context.user_id, context.history, document_ids=list(selected)
-            )
-            if selected
-            else answers.stream(args.query, context.user_id, context.history)
-        )
-        async for event in events:
+        # Attachments are read with read_document; they have no vectors to search.
+        async for event in answers.stream(args.query, context.user_id, context.history):
             if event.kind == "final":
-                if (
-                    scope
-                    and selected
-                    and set(await scope.lookup_documents(list(selected))) != set(selected)
-                ):
-                    raise ReadUnavailableError("Không thể đọc tài liệu đã chọn.")
                 data = event.data
                 return Part(
                     plugin="documents",
@@ -81,16 +61,16 @@ def create_workflow(answers: AnswerQuestion) -> Plugin:
     return Plugin(
         "documents",
         (
-            "Dùng ngay để tìm bằng chứng trong toàn bộ thư viện của người dùng. Thư viện gồm "
-            "cả văn bản công khai đã tải lên và tài liệu nội bộ. Với câu hỏi về tổ chức cụ thể, "
-            "quyết định, quy chế, thủ tục, thời hạn, người phụ trách, lịch công tác hoặc thông tin "
-            "liên hệ, hãy tìm trước khi trả lời hoặc hỏi lại. Tên tệp là tùy chọn: chỉ cần nội dung "
-            "câu hỏi. Với câu tiếp nối, dùng lịch sử để xác định nội dung cần tìm trong lượt này. "
-            "Giữ nguyên tên, mã văn bản và năm. Chỉ gửi phần yêu cầu liên quan đến tài liệu."
+            "Tra cứu kho văn bản pháp luật Việt Nam dùng chung (luật, nghị định, thông tư còn "
+            "hiệu lực). Dùng cho mọi câu hỏi về quy định pháp luật, quyền, nghĩa vụ, thủ tục, "
+            "thời hạn hoặc mức phạt, kể cả khi cần đối chiếu tệp người dùng đính kèm với luật. "
+            "Không dùng để đọc tệp đính kèm. Với câu tiếp nối, dùng lịch sử để xác định nội dung "
+            "cần tìm trong lượt này. Giữ nguyên tên luật, số hiệu và năm. "
+            "Chỉ gửi phần yêu cầu liên quan đến pháp luật."
         ),
         DocumentQuestion,
         answer,
-        label="Tra cứu tài liệu",
+        label="Tra cứu pháp luật",
         native_name="ask_documents",
         private_results=True,
     )
@@ -123,25 +103,13 @@ async def read_document(args: ReadArguments, context: TurnContext) -> Part:
     )
 
 
-async def find_documents(args: DocumentQuestion, context: TurnContext) -> Part:
-    if context.scope is None:
-        raise PermissionError("No document scope")
-    result = await context.scope.discover(args.query)
-    return Part(
-        plugin="documents__find_documents",
-        status="success" if result["documents"] else "missing",
-        text="Đã kiểm tra các tài liệu phù hợp trong thư viện.",
-        context_data=result,
-    )
-
-
 def create_all(services: Services) -> tuple[Plugin, ...]:
     entries = (
         create_workflow(services.answer),
         Plugin(
             "documents__read_document",
             (
-                "Đọc tài liệu được chọn hoặc tìm thấy theo thứ tự. Mặc định đọc toàn tài liệu. "
+                "Đọc tệp người dùng đính kèm theo thứ tự. Mặc định đọc toàn tài liệu. "
                 "Dùng cursor để đọc tiếp cho tới khi có read_ref hoặc có thiếu trang. "
                 "Dùng range với unit page (PDF) hoặc block (DOCX/TXT/MD) cho phạm vi rõ ràng. "
                 "Nếu nhiều tệp có thể là nguồn và yêu cầu chưa xác định được tệp, hãy hỏi."
@@ -151,19 +119,7 @@ def create_all(services: Services) -> tuple[Plugin, ...]:
             label="Đọc tài liệu",
             native_name="read_document",
             context_kind="document",
-        ),
-        Plugin(
-            "documents__find_documents",
-            (
-                "Tìm tệp trong thư viện khi cần vẽ quy trình từ tài liệu chưa được chọn. "
-                "Sau khi xác định đúng tệp, gọi công cụ đọc theo thứ tự. "
-                "Nếu nhiều phiên bản hợp lý có thể đổi nội dung, hỏi người dùng chọn phiên bản."
-            ),
-            DocumentQuestion,
-            find_documents,
-            label="Tìm tài liệu",
-            native_name="find_documents",
-            context_kind="document_search",
+            route=attachment_route,
         ),
     )
     return tuple(bind_builtin(SERVER, tool, siblings=entries) for tool in entries)

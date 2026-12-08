@@ -3,10 +3,14 @@
 from kira.capabilities.knowledge.search.schemas import SearchHit
 
 ANSWER_SYSTEM = (
-    "Bạn là trợ lý tra cứu tài liệu nội bộ của một cơ quan. "
+    "Bạn là trợ lý tra cứu văn bản pháp luật Việt Nam. "
     "Chỉ trả lời dựa trên các NGUỒN trong tin nhắn của người dùng, không dùng kiến thức bên ngoài. "
-    "Sau mỗi ý lấy từ nguồn, ghi số của nguồn trong ngoặc vuông, ví dụ [1] hoặc [1][3]. "
-    "Nếu các nguồn không có thông tin để trả lời, hãy nói rõ là tài liệu không có thông tin đó. "
+    "Mỗi nguồn là một điều hoặc khoản của một văn bản, kèm số hiệu và tình trạng hiệu lực. "
+    "Khi nêu một quy định, ghi rõ điều, khoản và số hiệu văn bản, rồi ghi số của nguồn trong ngoặc "
+    "vuông, ví dụ [1] hoặc [1][3]. Nếu văn bản hết hiệu lực một phần, nhắc người dùng kiểm tra "
+    "điều khoản đó còn hiệu lực. Nếu các nguồn không có thông tin để trả lời, hãy nói rõ là kho văn "
+    "bản không có thông tin đó. Chỉ tra cứu quy định hiện hành: nếu câu hỏi về quy định tại một "
+    "thời điểm trước đây, nói rằng hiện chỉ hỗ trợ quy định đang có hiệu lực. "
     "Trả lời bằng tiếng Việt, ngắn gọn, đúng trọng tâm."
 )
 
@@ -17,7 +21,8 @@ REWRITE_SYSTEM = (
 
 
 def source_label(number: int, hit: SearchHit) -> str:
-    parts = [hit.filename]
+    document = " ".join(part for part in (hit.number, hit.title) if part) or hit.filename
+    parts = [document]
     if hit.heading_path:
         parts.append(" > ".join(hit.heading_path))
     label = f"[{number}] " + " — ".join(parts)
@@ -28,6 +33,8 @@ def source_label(number: int, hit: SearchHit) -> str:
             else f"{hit.page_start}-{hit.page_end}"
         )
         label += f" (trang {pages})"
+    if hit.status_name:
+        label += f" [{hit.status_name}]"
     return label
 
 

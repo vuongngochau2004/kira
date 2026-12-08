@@ -184,3 +184,30 @@ async def test_a_cancelled_document_without_stored_objects_is_not_found_not_an_e
         await pages.original(DOC, USER)
     with pytest.raises(DocumentNotFoundError):
         await pages.render(DOC, USER, 1, zoom=1.0)
+
+
+async def test_text_is_the_parsed_document_as_markdown_without_headers() -> None:
+    model = DocumentModel(
+        parser="docx",
+        paginated=False,
+        blocks=[
+            Block("h", 1, BlockKind.HEADER, "Công ty ABC"),
+            Block("t", 1, BlockKind.HEADING, "Quy trình", level=2),
+            Block("p", 1, BlockKind.PARAGRAPH, "Nộp hồ sơ."),
+            Block("l", 1, BlockKind.LIST_ITEM, "Kiểm tra"),
+            Block("n", 1, BlockKind.LIST_ITEM, "2. Duyệt"),
+            Block("e", 1, BlockKind.PARAGRAPH, "  "),
+        ],
+    )
+    pages = DocumentPages(
+        FakeRepository(_document("docx")), FakeStorage({model_key("u/a.pdf"): model.to_json()})
+    )
+
+    assert await pages.text(DOC, USER) == "## Quy trình\n\nNộp hồ sơ.\n\n- Kiểm tra\n\n2. Duyệt"
+
+
+async def test_text_of_a_document_still_being_read_is_unavailable() -> None:
+    pages = DocumentPages(FakeRepository(_document(parser_version=None)), FakeStorage({}))
+
+    with pytest.raises(PageNotAvailableError):
+        await pages.text(DOC, USER)

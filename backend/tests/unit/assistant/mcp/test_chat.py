@@ -213,6 +213,19 @@ async def test_sse_saves_canonical_remote_parts_and_document_citations(
         query,
         [by_type["token"]["text"]],
         by_type["citations"]["citations"],
-        {"parts_version": by_type["parts"]["version"], "parts": by_type["parts"]["parts"]},
+        {
+            "parts_version": by_type["parts"]["version"],
+            "parts": by_type["parts"]["parts"],
+            "steps": [
+                {"label": "Tra cứu pháp luật", "state": "done", "detail": "1 nguồn"},
+                {
+                    "label": "Thời tiết",
+                    "state": "failed",
+                    "detail": "Bạn muốn xem thời tiết ở Bergen thuộc quốc gia nào?",
+                },
+                {"label": "library__hours", "state": "done", "detail": ""},
+                {"label": "facilities__hours", "state": "done", "detail": ""},
+            ],
+        },
         db,
     )

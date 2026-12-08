@@ -13,6 +13,7 @@ import { latestAnswerSources } from '@/features/chat/conversation-sources'
 import { useChatScroll } from '@/features/chat/hooks/use-chat-scroll'
 import { useConversations } from '@/features/chat/hooks/use-conversations'
 import { useSourcesStore } from '@/features/chat/stores/sources-store'
+import type { Attachment } from '@/features/chat/turn-trace'
 import type { ChatSelection, DiagramParent, Message } from '@/features/chat/types'
 import type { Document } from '@/features/documents/api'
 import { useModKey } from '@/lib/use-mod-key'
@@ -22,7 +23,7 @@ const COPIED_FEEDBACK_MS = 1600
 interface ChatViewProps {
   messages: Message[]
   isLoading: boolean
-  onSendMessage: (content: string, selection?: ChatSelection) => void
+  onSendMessage: (content: string, selection?: ChatSelection, attachments?: Attachment[]) => void
   onStopGenerating?: () => void
   error?: string | null
   activeConversationId?: string | null
@@ -132,7 +133,8 @@ export function ChatView({
       const { message_id, version_id } = selectedDiagram
       selection.diagram_parent = { message_id, version_id }
     }
-    if (selection.document_ids || selection.diagram_parent) onSendMessage(input.trim(), selection)
+    const attachments = selectedDocuments.map(({ id, filename, file_type }) => ({ id, filename, file_type }))
+    if (selection.document_ids || selection.diagram_parent) onSendMessage(input.trim(), selection, attachments)
     else onSendMessage(input.trim())
     setSelectedDocuments([])
     setSelectedDiagram(null)
@@ -184,6 +186,7 @@ export function ChatView({
       controls={
         <AddSources
           key={activeConversationId ?? 'new'}
+          conversationId={activeConversationId ?? null}
           selected={selectedDocuments}
           disabled={isLoading}
           onSelect={(document) => {

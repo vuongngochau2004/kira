@@ -1,8 +1,10 @@
 # KIRA system architecture
 
-KIRA is an on-prem RAG application for Vietnamese internal documents. A Celery worker parses and indexes uploads
-in the background. FastAPI retrieves evidence from the signed-in user's documents and streams answers to the
-Next.js frontend. PDF citations can open the original page and highlight the cited blocks.
+KIRA is an on-prem assistant for Vietnamese law and the user's own files. A Celery worker fetches legal
+documents from vbpl.vn (or parses admin uploads) and indexes them per article into a shared corpus. FastAPI
+retrieves evidence from the legal documents in force and streams answers to the Next.js frontend. Files a user
+attaches in chat are only parsed, so the model can read them in order; they are never indexed. The
+[legal corpus design](legal-corpus.md) records the decisions.
 
 ## System overview
 
@@ -26,13 +28,9 @@ flowchart TD
     RAG --> Search
     Search -->|Dense + BM25| Index
     RAG -->|Generate from eligible sources| LLM["Self-hosted LLM"]
-    CLI["Comparison CLI · two indexed PDFs"] --> Tools["Harness MCP tools · search and read pages"]
-    Tools -->|One selected PDF per search| Search
-    Tools -->|Read page blocks| Pages["DocumentPages · MinIO model"]
 ```
 
-The deployment selects packaged workflows with `AGENT_PLUGINS` and external read tools with `MCP_SERVERS`. The comparison CLI is a
-separate entry point for operators. The [deployment diagram](kira-architecture.html) maps the API and
+The deployment selects packaged workflows with `AGENT_PLUGINS` and external read tools with `MCP_SERVERS`. The [deployment diagram](kira-architecture.html) maps the API and
 worker to their stores and model endpoints.
 
 ## Runtime components
@@ -56,8 +54,10 @@ and the OCR contract.
 
 ## Upload and parsing
 
-`POST /api/v1/documents/upload` accepts PDF, DOCX, TXT, and Markdown. FastAPI validates the upload, stores the
-original in MinIO, creates the user's document row, and enqueues parsing. The response identifies the queued
+`POST /api/v1/documents/upload` accepts PDF, DOCX, TXT, and Markdown as chat attachments (optionally with the
+`conversation_id`; otherwise the first turn that uses the file binds it). FastAPI validates the upload, stores
+the original in MinIO, creates the user's document row, and enqueues parsing. An attachment is complete once
+parsed; only legal-corpus documents continue to indexing. The response identifies the queued
 document. PostgreSQL tracks the task ID, stage, counts, and any processing error.
 
 ```mermaid
@@ -89,6 +89,17 @@ the worker marks it failed before scheduling indexing.
 See [ingestion orchestration](../backend/kira/capabilities/knowledge/documents/ingest.py),
 [PDF parsing](../backend/kira/capabilities/knowledge/documents/ingestion/pdf.py), and
 [DOCX and text parsing](../backend/kira/capabilities/knowledge/documents/ingestion/office.py).
+
+## Legal corpus
+
+Admins post vbpl.vn document URLs to `POST /api/v1/admin/legal/import`. `documents.fetch` reads the page once:
+the Next.js flight data holds `initialDoc` (number, type, agency, dates, validity `CHL`/`HHL1P`/`HHL`) and a text
+row with the full text as HTML, which becomes the original file. Parsing (`ingestion/html.py`) and indexing
+follow. Legal documents are chunked per Điều, split by khoản when long (`ingestion/legal.py`), and their vectors
+carry `legal`, `in_force`, the number and the provision key. Search reads only `legal` points `in_force`; an
+admin's validity change updates the payload without re-indexing. See the
+[vbpl reader](../backend/kira/capabilities/knowledge/documents/vbpl.py) and the
+[admin API](../backend/kira/capabilities/knowledge/legal/router.py).
 
 ## Chunking and indexing
 
@@ -207,14 +218,15 @@ See [marker validation](../backend/kira/capabilities/knowledge/citations.py), [S
 
 ## Data boundaries and operations
 
-- FastAPI uses JWTs in HttpOnly cookies. Document and conversation access is checked against the authenticated
-  user, and Qdrant retrieval applies the same user's ID as a filter.
+- FastAPI uses JWTs in HttpOnly cookies. Attachment and conversation access is checked against the
+  authenticated user (attachments also against the conversation). The legal corpus is shared and only admins
+  change it (`require_admin`).
 - Model calls and document storage stay within the deployment. Production settings reject known default JWT
   secrets and configured service hosts outside the permitted network and host list.
 - API startup runs Alembic migrations and logs dependency health. The API's `/health` endpoint reports process
   liveness. The dependency report helps diagnose failures in requests and jobs that call those services.
-- `POST /api/v1/documents/{id}/process` runs parsing and indexing again. Use it when OCR or parsing needs
-  to change. `POST /api/v1/documents/{id}/reindex` rebuilds chunks and vectors from the stored model.
+- `POST /api/v1/documents/{id}/process` parses an attachment again. `POST /api/v1/admin/legal/{id}/refresh`
+  fetches a legal document again (or re-parses an uploaded one) and re-indexes it.
 - PostgreSQL and MinIO are the backup sources. Qdrant can be rebuilt with the reindex CLI. See
   [deployment operations](deployment.md#operations) for the commands.
 - Run `make eval-docs` before and after changes to ingestion, retrieval, or prompts. Compare retrieval recall,
@@ -267,13 +279,3 @@ flowchart LR
 
 [Deployment configuration](deployment.md#chat-workflows) · [Evaluations and release decision](../eval/agent/README.md)
 
-## Two-PDF comparison CLI
-
-An operator runs `python -m kira.capabilities.knowledge.comparison.cli` with a user ID, two distinct document IDs and a question.
-The CLI starts a Harness worker and a read-only MCP server scoped to the pair. Each tool verifies that
-the selected PDF belongs to the supplied user and has finished indexing. Search is restricted to one
-document at a time. Reading a page from its stored model records numbered excerpts in a temporary SQLite
-evidence ledger. The CLI validates the model's source references against that ledger before returning
-findings, citations and execution details as JSON.
-See the [CLI](../backend/kira/capabilities/knowledge/comparison/cli.py), [tools](../backend/kira/capabilities/knowledge/comparison/tools.py) and
-[comparison evaluation](../eval/comparison/README.md).

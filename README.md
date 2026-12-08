@@ -1,12 +1,19 @@
 # KIRA
 
-KIRA is a self-hosted Vietnamese AI assistant for everyday work, conversation, and document research.
-Use **+** in the chat composer to upload PDFs, DOCX, TXT, or Markdown files, or to pick files from your
-library. Up to five attached files scope that turn to those files. PDF citations open the source page and
-highlight the relevant passages.
+KIRA is a self-hosted Vietnamese AI assistant for everyday work, conversation, and questions about the law.
+Its legal answers come from a shared corpus that admins build from [vbpl.vn](https://vbpl.vn): every claim
+cites the article (Điều/khoản), the document number and its validity, and links back to vbpl.vn.
 
-Open **Tài liệu** in the left sidebar to see all your uploads, including files already in folders. Select
-one or more files to organize them into a folder. Open a folder to see just its files.
+![Attaching an administrative procedure document in KIRA, asking about its deadline and the person responsible, then a follow-up question](docs/assets/demo.gif)
+
+Attach PDFs, DOCX, TXT, or Markdown files with the paperclip in the chat composer. KIRA reads them for that
+conversation only: they are never added to the corpus and are deleted with the conversation. One turn can use
+both, for example "Does this contract follow the Labour Code?".
+
+Admins open **Kho luật** in the sidebar to paste vbpl.vn document URLs (or upload a file with its metadata),
+follow each document's processing, and correct its validity. Promote an account with
+`cd backend && python -m kira.auth.cli promote you@org.vn`. Production needs `vbpl.vn` in
+`EGRESS_ALLOWED_HOSTS`. The [legal corpus design](docs/legal-corpus.md) explains the choices.
 
 The rebuild is merged into `main`. See the [system architecture](docs/kira-architecture.md) for the upload,
 indexing, and chat flows. The [rebuild proposal](docs/kira-repositioning.md) records the design decisions and

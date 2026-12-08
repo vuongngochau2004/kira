@@ -21,6 +21,11 @@ class SearchHit:
     page_end: int | None = None
     heading_path: list[str] = field(default_factory=list)
     boxes: list[dict] = field(default_factory=list)  # [{"page": n, "bbox": [x0, y0, x1, y1]}]
+    number: str = ""  # số hiệu of the legal document
+    title: str = ""
+    provision: str = ""  # article or clause key, e.g. "D35" or "D35.K2"
+    status_name: str = ""  # validity as vbpl.vn names it, e.g. "Còn hiệu lực"
+    source_url: str = ""  # the document page on vbpl.vn; empty for an uploaded file
 
 
 class SearchRequest(BaseModel):
